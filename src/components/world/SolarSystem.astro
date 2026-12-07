@@ -1,5 +1,5 @@
 ---
-import { SECTIONS, SUN, SUN_SIZE, type SectionId } from '../../sections';
+import { SECTIONS, SUN, SUN_SIZE } from '../../sections';
 import { angleAt, layoutFor, project } from '../../world/orbit';
 
 /**
@@ -12,22 +12,12 @@ const REF_H = 900;
 const ref = layoutFor(REF_W, REF_H);
 const frac = (value: number, of: number) => (value / of).toFixed(4);
 
-/** Placeholder colours until the illustrated planets arrive. */
-const COLORS: Record<SectionId, string> = {
-	movies: '#d6307a',
-	code: '#3b8fe0',
-	photos: '#58c7ee',
-	sketches: '#9b5de5',
-	notes: '#f08ad0',
-	archive: '#6a6fb5',
-};
-
 const planets = SECTIONS.map((section) => {
 	const { radius, speed, phase, size } = section.orbit;
 	const p = project(angleAt(phase, speed, 0, 0), radius, ref);
 	return {
 		section,
-		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--z:${p.z};--o:${p.opacity.toFixed(3)};--size:${size};--c:${COLORS[section.id]}`,
+		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--z:${p.z};--o:${p.opacity.toFixed(3)};--size:${size};--c:${section.colour};view-transition-name:body-${section.id}`,
 	};
 });
 
@@ -72,7 +62,7 @@ const rings = SECTIONS.map((section) => ({
 		class="body sun"
 		aria-label={SUN.name}
 		draggable="false"
-		style={`--x:0.5;--y:0.5;--z:100;--o:1;--size:${SUN_SIZE}`}
+		style={`--x:0.5;--y:0.5;--z:100;--o:1;--size:${SUN_SIZE};view-transition-name:body-${SUN.id}`}
 	>
 		<span class="disc sun-disc" aria-hidden="true">nj</span>
 	</a>

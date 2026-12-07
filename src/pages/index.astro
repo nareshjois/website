@@ -8,24 +8,3 @@ import World from "../layouts/World.astro";
   <SolarSystem />
 </World>
 
-<script>
-  import { mountSystem } from "../world/system";
-
-  let cleanup: (() => void) | null = null;
-
-  function start() {
-    cleanup?.();
-    const root = document.querySelector<HTMLElement>("[data-system]");
-    cleanup = root ? mountSystem(root) : null;
-  }
-
-  function stop() {
-    cleanup?.();
-    cleanup = null;
-  }
-
-  document.addEventListener("astro:page-load", start);
-  document.addEventListener("astro:before-swap", stop);
-  // astro:page-load fires once the client router arrives (Task 7); until then start on load.
-  start();
-</script>

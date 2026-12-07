@@ -1,6 +1,9 @@
 import { SECTIONS, SUN, SUN_SIZE } from '../sections';
-import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, stepInertia, type View } from './orbit';
+import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, rotToFront, stepInertia, type View } from './orbit';
 import { motionAllowed, onMotionChange } from './motion-pref';
+
+/** sessionStorage: id of the last section or About page visited; the system opens with that body in front. */
+export const LAST_BODY_KEY = 'world:last-body';
 
 /** Radians of spin per px of horizontal drag. */
 const DRAG_SPIN = 0.006;
@@ -30,6 +33,16 @@ const EASE_TILT = 14;
 const EASE_PARALLAX = 3;
 
 /** Frame-rate independent exponential approach. */
+function takeLastBody(): string | null {
+	try {
+		const id = sessionStorage.getItem(LAST_BODY_KEY);
+		sessionStorage.removeItem(LAST_BODY_KEY);
+		return id;
+	} catch {
+		return null;
+	}
+}
+
 function approach(current: number, target: number, rate: number, dt: number): number {
 	return current + (target - current) * (1 - Math.exp(-rate * dt));
 }
@@ -142,6 +155,9 @@ export function mountSystem(root: HTMLElement): () => void {
 
 	let t = 0;
 	let rot = 0;
+	const lastId = takeLastBody();
+	const front = bodies.find((b) => !b.sun && b.el.dataset.body === lastId);
+	if (front) rot = rotToFront(front.phase, front.speed, t);
 	let rotTarget = 0;
 	let velocity = 0;
 	let inertiaAcc = 0;

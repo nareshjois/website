@@ -1,5 +1,6 @@
 ---
 import type { ImageMetadata } from 'astro';
+import { ClientRouter } from 'astro:transitions';
 import BaseHead from '../components/BaseHead.astro';
 import Footer from '../components/Footer.astro';
 import Dock from '../components/world/Dock.astro';
@@ -30,6 +31,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 			} catch (e) {}
 		</script>
 		<BaseHead title={title} description={description} image={image} type={type} />
+		<ClientRouter />
 	</head>
 	<body>
 		<Sky variant={home ? 'full' : 'calm'} />
@@ -42,7 +44,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 				<Dock current={current ?? null} />
 			)
 		}
-		<div class={home ? 'relative z-10' : 'relative z-10 max-[640px]:pb-20'}>
+		<div data-world-content class={home ? 'relative z-10' : 'relative z-10 max-[640px]:pb-20'}>
 			<main class={home ? '' : 'pt-24 px-4 max-[640px]:pt-8'}>
 				<slot />
 			</main>
@@ -50,3 +52,97 @@ const { title, description, image, type = 'website', current = null, home = fals
 		</div>
 	</body>
 </html>
+
+<script>
+	import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
+	import { SECTIONS, SUN } from '../sections';
+	import { applyMotionAttribute } from '../world/motion-pref';
+	import { LAST_BODY_KEY, mountSystem } from '../world/system';
+
+	/*
+	 * Travelling between pages. The client router swaps <html> attributes for the new page's,
+	 * so everything set on <html> here is set again after each swap, before the new page is
+	 * captured for the view transition.
+	 */
+
+	type Travel = 'in' | 'out' | 'hop';
+
+	const BODY_PATHS = new Map<string, string>([...SECTIONS.map((s) => [s.path, s.id] as const), [SUN.path, SUN.id]]);
+	const bodyAt = (url: URL) => BODY_PATHS.get(url.pathname.replace(/\/+$/, ''));
+	const isHome = (url: URL) => url.pathname === '/';
+
+	let system: { root: HTMLElement; cleanup: () => void } | null = null;
+	let travel: Travel | null = null;
+	/** The body the camera flies through: the destination going in, the one being left going out. */
+	let travelBody: string | undefined;
+	let travelFrom: [number, number] = [0, 0];
+
+	/** Mount the home system exactly once per visit, and stop it when it leaves the page. */
+	function syncSystem() {
+		const root = document.querySelector<HTMLElement>('[data-system]');
+		if (system?.root === root) return;
+		system?.cleanup();
+		system = root ? { root, cleanup: mountSystem(root) } : null;
+	}
+
+	/** Section and About pages note where the visitor was, so the system can open with that body in front. */
+	function rememberBody() {
+		const id = document.querySelector<HTMLElement>('[data-header-sphere]')?.dataset.headerSphere;
+		if (!id) return;
+		try {
+			sessionStorage.setItem(LAST_BODY_KEY, id);
+		} catch {
+			// storage unavailable: the system opens in its usual arrangement
+		}
+	}
+
+	function centreOf(el: Element | null): [number, number] {
+		if (!el) return [window.innerWidth / 2, window.innerHeight / 2];
+		const r = el.getBoundingClientRect();
+		return [r.left + r.width / 2, r.top + r.height / 2];
+	}
+
+	/** The body (planet, sun or header sphere) the camera flies through on this page. */
+	function focusBody(id: string | undefined): Element | null {
+		return (
+			document.querySelector('[data-header-sphere]') ??
+			(id ? document.querySelector(`[data-system] [data-body="${id}"]`) : null)
+		);
+	}
+
+	document.addEventListener('astro:before-preparation', (event) => {
+		const { from, to } = event as TransitionBeforePreparationEvent;
+		const fromBody = bodyAt(from);
+		const toBody = bodyAt(to);
+		travel = isHome(from) && toBody ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
+		travelBody = isHome(to) ? fromBody : toBody;
+		travelFrom = centreOf(focusBody(travelBody));
+		// Set before the old page is captured, so planet names stay out of the flying snapshots.
+		if (travel) document.documentElement.dataset.travel = travel;
+	});
+
+	document.addEventListener('astro:before-swap', (event) => {
+		const { viewTransition } = event as TransitionBeforeSwapEvent;
+		const done = travel;
+		viewTransition.finished.finally(() => {
+			if (travel === done) delete document.documentElement.dataset.travel;
+		});
+	});
+
+	document.addEventListener('astro:after-swap', () => {
+		applyMotionAttribute();
+		syncSystem();
+		rememberBody();
+		const html = document.documentElement;
+		if (!travel) return;
+		const [toX, toY] = centreOf(focusBody(travelBody));
+		html.dataset.travel = travel;
+		html.style.setProperty('--travel-from-x', `${travelFrom[0]}px`);
+		html.style.setProperty('--travel-from-y', `${travelFrom[1]}px`);
+		html.style.setProperty('--travel-to-x', `${toX}px`);
+		html.style.setProperty('--travel-to-y', `${toY}px`);
+	});
+
+	syncSystem();
+	rememberBody();
+</script>

@@ -19,15 +19,17 @@
 <script>
 	import { getAnimationsOff, onMotionChange, setAnimationsOff } from '../../world/motion-pref';
 
-	document.querySelectorAll<HTMLButtonElement>('[data-motion-switch]').forEach((button) => {
-		const sync = () => {
-			const on = !getAnimationsOff();
-			button.setAttribute('aria-checked', String(on));
-		};
-		sync();
-		button.addEventListener('click', () => setAnimationsOff(!getAnimationsOff()));
-		onMotionChange(sync);
+	// The client router replaces the switch on every page, so listen on the document once.
+	function sync() {
+		const on = String(!getAnimationsOff());
+		document.querySelectorAll('[data-motion-switch]').forEach((button) => button.setAttribute('aria-checked', on));
+	}
+	document.addEventListener('click', (event) => {
+		if ((event.target as Element).closest('[data-motion-switch]')) setAnimationsOff(!getAnimationsOff());
 	});
+	document.addEventListener('astro:after-swap', sync);
+	onMotionChange(sync);
+	sync();
 </script>
 
 <style>

@@ -8,21 +8,11 @@ interface Props {
 
 const { current } = Astro.props;
 
-/** Placeholder colours until the illustrated planets arrive. */
-const COLORS: Record<SectionId, string> = {
-	movies: '#d6307a',
-	code: '#3b8fe0',
-	photos: '#58c7ee',
-	sketches: '#9b5de5',
-	notes: '#f08ad0',
-	archive: '#6a6fb5',
-};
-
 // Dot diameter in px, scaled from each section's orbit size (0.09 to 0.22).
 const dotSize = (size: number) => Math.round(12 + size * 40);
 ---
 
-<nav aria-label="Sections" data-dock>
+<nav aria-label="Sections" data-dock transition:name="dock" transition:animate="none">
 	<ul class="dock-list">
 		<li class="dock-item">
 			<a href="/" class="dock-link" data-body="sun" aria-label="Back to the solar system">
@@ -41,7 +31,7 @@ const dotSize = (size: number) => Math.round(12 + size * 40);
 						<span
 							class="dock-dot"
 							aria-hidden="true"
-							style={`--dot:${COLORS[section.id]};--size:${dotSize(section.orbit.size)}px`}
+							style={`--dot:${section.colour};--size:${dotSize(section.orbit.size)}px`}
 						/>
 						<span class="dock-name">{section.name}</span>
 					</a>

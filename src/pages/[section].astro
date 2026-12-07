@@ -32,7 +32,13 @@ const serializedPosts = posts.map((post) => ({
 
 <World title={`${section.name} : ${SITE_TITLE}`} description={section.blurb} current={section.id}>
 	<div class="flex flex-col items-center mx-auto text-white">
-		<div data-header-sphere={section.id} class="mb-4"></div>
+		<div
+			data-header-sphere={section.id}
+			class="header-sphere mb-4"
+			style={`--c:${section.colour};view-transition-name:body-${section.id}`}
+			aria-hidden="true"
+		>
+		</div>
 		<h1 class="text-3xl font-bold">{section.name}</h1>
 		<p class="text-white/70 mt-2 mb-8">{section.blurb}</p>
 		{
