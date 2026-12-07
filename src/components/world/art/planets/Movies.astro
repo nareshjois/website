@@ -1,0 +1,52 @@
+---
+import { SHADE_FILL, SHADE_OPACITY, SHADE_PATH } from '../shade';
+
+/** Movies: a magenta gas giant whose ring is a strip of film, perforated along both edges. */
+interface Props {
+	p: string;
+}
+
+const { p } = Astro.props;
+const TILT = 'rotate(-18 50 50)';
+---
+
+<defs>
+	<clipPath id={`${p}-disc`}><circle cx="50" cy="50" r="50" /></clipPath>
+	<!-- In the ring's tilted frame: the far half of the ring passes behind the planet, the near half in front. -->
+	<clipPath id={`${p}-far`}><rect x="-50" y="-50" width="200" height="100" /></clipPath>
+	<clipPath id={`${p}-near`}><rect x="-50" y="50" width="200" height="100" /></clipPath>
+</defs>
+
+<g transform={TILT}>
+	<g clip-path={`url(#${p}-far)`}>
+		<ellipse cx="50" cy="50" rx="74" ry="19.5" fill="none" stroke="#9ce5ff" stroke-width="11" />
+		<g class="detail" fill="none" stroke="#2a1d63">
+			<ellipse cx="50" cy="50" rx="77.8" ry="23.3" stroke-width="2.2" stroke-dasharray="2.6 3.4" />
+			<ellipse cx="50" cy="50" rx="70.2" ry="15.7" stroke-width="2.2" stroke-dasharray="2.4 3.1" />
+			<ellipse cx="50" cy="50" rx="74" ry="19.5" stroke-width="4.6" stroke-dasharray="0.9 11" stroke-opacity="0.45" />
+		</g>
+	</g>
+</g>
+
+<g clip-path={`url(#${p}-disc)`}>
+	<circle cx="50" cy="50" r="50" fill="#bf2f93" />
+	<g transform={TILT} fill="none" stroke-linecap="round">
+		<path d="M-6,30 Q50,20 106,30" stroke="#dd52ad" stroke-width="9" />
+		<path d="M-6,68 Q50,78 106,68" stroke="#9a2387" stroke-width="10" />
+		<path class="detail" d="M-6,47 Q50,40 106,47" stroke="#dd52ad" stroke-width="3" />
+	</g>
+	<g data-shade>
+		<path d={SHADE_PATH} fill-rule="evenodd" fill={SHADE_FILL} fill-opacity={SHADE_OPACITY} />
+	</g>
+</g>
+
+<g transform={TILT}>
+	<g clip-path={`url(#${p}-near)`}>
+		<ellipse cx="50" cy="50" rx="74" ry="19.5" fill="none" stroke="#9ce5ff" stroke-width="11" />
+		<g class="detail" fill="none" stroke="#2a1d63">
+			<ellipse cx="50" cy="50" rx="77.8" ry="23.3" stroke-width="2.2" stroke-dasharray="2.6 3.4" />
+			<ellipse cx="50" cy="50" rx="70.2" ry="15.7" stroke-width="2.2" stroke-dasharray="2.4 3.1" />
+			<ellipse cx="50" cy="50" rx="74" ry="19.5" stroke-width="4.6" stroke-dasharray="0.9 11" stroke-opacity="0.45" />
+		</g>
+	</g>
+</g>

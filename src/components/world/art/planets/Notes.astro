@@ -1,0 +1,30 @@
+---
+import { SHADE_FILL, SHADE_OPACITY, SHADE_PATH } from '../shade';
+
+/** Notes: a small, warm pink world banded with peach lines of handwriting. */
+interface Props {
+	p: string;
+}
+
+const { p } = Astro.props;
+---
+
+<defs>
+	<clipPath id={`${p}-disc`}><circle cx="50" cy="50" r="50" /></clipPath>
+</defs>
+
+<g clip-path={`url(#${p}-disc)`}>
+	<circle cx="50" cy="50" r="50" fill="#ff6a9e" />
+	<g fill="none" stroke="#ffc48f" stroke-width="5.5" stroke-linecap="round">
+		<path d="M14,34 q6,-6 12,0 t12,0 t12,0 t12,0 t12,0" />
+		<path d="M8,52 q6,-6 12,0 t12,0 t12,0 t12,0 t12,0 t12,0" />
+		<path d="M18,70 q6,-6 12,0 t12,0 t12,0" />
+	</g>
+	<g fill="#ffc48f">
+		<circle cx="85" cy="34" r="3.6" />
+		<circle cx="70" cy="70" r="3.6" />
+	</g>
+	<g data-shade>
+		<path d={SHADE_PATH} fill-rule="evenodd" fill={SHADE_FILL} fill-opacity={SHADE_OPACITY} />
+	</g>
+</g>

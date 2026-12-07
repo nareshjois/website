@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import BlogPostsGrid from '../components/BlogPostsGrid';
 import { SITE_TITLE } from '../consts';
+import Planet from '../components/world/art/Planet.astro';
 import World from '../layouts/World.astro';
 import { SECTIONS, sectionForPost } from '../sections';
 
@@ -35,9 +36,10 @@ const serializedPosts = posts.map((post) => ({
 		<div
 			data-header-sphere={section.id}
 			class="header-sphere mb-4"
-			style={`--c:${section.colour};view-transition-name:body-${section.id}`}
+			style={`view-transition-name:body-${section.id}`}
 			aria-hidden="true"
 		>
+			<Planet id={section.id} />
 		</div>
 		<h1 class="text-3xl font-bold">{section.name}</h1>
 		<p class="text-white/70 mt-2 mb-8">{section.blurb}</p>

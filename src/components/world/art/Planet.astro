@@ -1,0 +1,63 @@
+---
+import type { SectionId } from '../../../sections';
+import Archive from './planets/Archive.astro';
+import Code from './planets/Code.astro';
+import Movies from './planets/Movies.astro';
+import Notes from './planets/Notes.astro';
+import Photos from './planets/Photos.astro';
+import Sketches from './planets/Sketches.astro';
+
+/**
+ * A section's planet: a square SVG that fills its container, from a dock dot of about 15 px
+ * to a header sphere. Fine detail sits in `.detail` groups, hidden when the planet is small.
+ * Movies' ring reaches outside the box (the SVG does not clip), so the box stays the disc.
+ */
+interface Props {
+	id: SectionId;
+}
+
+const { id } = Astro.props;
+
+const DRAWINGS = {
+	movies: Movies,
+	code: Code,
+	photos: Photos,
+	sketches: Sketches,
+	notes: Notes,
+	archive: Archive,
+} as const;
+
+const Drawing = DRAWINGS[id];
+// Gradient and clip ids must be unique on the page: the same planet can appear twice (home or header, and dock).
+const p = `${id}-${Math.random().toString(36).slice(2, 8)}`;
+---
+
+<span class="planet" aria-hidden="true">
+	<svg viewBox="0 0 100 100" focusable="false">
+		<Drawing p={p} />
+	</svg>
+</span>
+
+<style>
+	.planet {
+		display: block;
+		width: 100%;
+		height: 100%;
+		container-type: inline-size;
+	}
+	.planet svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+	}
+	.planet :global([data-shade]) {
+		transform-box: view-box;
+		transform-origin: 50% 50%;
+	}
+	@container (max-width: 36px) {
+		.planet :global(.detail) {
+			display: none;
+		}
+	}
+</style>

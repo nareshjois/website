@@ -1,6 +1,8 @@
 ---
 import { SECTIONS, SUN, type SectionId } from '../../sections';
 import MotionSwitch from './MotionSwitch.astro';
+import Planet from './art/Planet.astro';
+import Sun from './art/Sun.astro';
 
 interface Props {
 	current: SectionId | 'about' | null;
@@ -16,7 +18,7 @@ const dotSize = (size: number) => Math.round(12 + size * 40);
 	<ul class="dock-list">
 		<li class="dock-item">
 			<a href="/" class="dock-link" data-body="sun" aria-label="Back to the solar system">
-				<span class="dock-dot dock-sun" aria-hidden="true"></span>
+				<span class="dock-dot dock-sun" aria-hidden="true"><Sun /></span>
 			</a>
 		</li>
 		{
@@ -28,11 +30,9 @@ const dotSize = (size: number) => Math.round(12 + size * 40);
 						data-body={section.id}
 						aria-current={current === section.id ? 'page' : undefined}
 					>
-						<span
-							class="dock-dot"
-							aria-hidden="true"
-							style={`--dot:${section.colour};--size:${dotSize(section.orbit.size)}px`}
-						/>
+						<span class="dock-dot" aria-hidden="true" style={`--size:${dotSize(section.orbit.size)}px`}>
+							<Planet id={section.id} />
+						</span>
 						<span class="dock-name">{section.name}</span>
 					</a>
 				</li>
@@ -96,15 +96,10 @@ const dotSize = (size: number) => Math.round(12 + size * 40);
 		display: block;
 		width: var(--size, 20px);
 		height: var(--size, 20px);
-		border-radius: 50%;
-		background: var(--dot);
-		box-shadow: inset -2px -2px 3px rgb(0 0 0 / 0.25);
 		transition: transform 0.15s ease;
 	}
 	.dock-sun {
 		--size: 24px;
-		background: radial-gradient(circle at 35% 30%, #b98bff, #8a3ff0 60%, #5a22b8);
-		box-shadow: 0 0 10px rgb(138 63 240 / 0.8);
 	}
 	.dock-link:hover .dock-dot,
 	.dock-link:focus-visible .dock-dot {

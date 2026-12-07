@@ -1,6 +1,8 @@
 ---
 import { SECTIONS, SUN, SUN_SIZE } from '../../sections';
 import { angleAt, layoutFor, project } from '../../world/orbit';
+import Planet from './art/Planet.astro';
+import Sun from './art/Sun.astro';
 
 /**
  * Without JavaScript the system is a fixed arrangement: the same layout maths run at a
@@ -17,7 +19,7 @@ const planets = SECTIONS.map((section) => {
 	const p = project(angleAt(phase, speed, 0, 0), radius, ref);
 	return {
 		section,
-		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--z:${p.z};--o:${p.opacity.toFixed(3)};--size:${size};--c:${section.colour};view-transition-name:body-${section.id}`,
+		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--z:${p.z};--o:${p.opacity.toFixed(3)};--size:${size};view-transition-name:body-${section.id}`,
 	};
 });
 
@@ -64,7 +66,7 @@ const rings = SECTIONS.map((section) => ({
 		draggable="false"
 		style={`--x:0.5;--y:0.5;--z:100;--o:1;--size:${SUN_SIZE};view-transition-name:body-${SUN.id}`}
 	>
-		<span class="disc sun-disc" aria-hidden="true">nj</span>
+		<span class="disc" aria-hidden="true"><Sun glow /></span>
 	</a>
 
 	<!-- The near half of every ring, drawn over the sun so planets in front of it sit on their rings. -->
@@ -89,7 +91,9 @@ const rings = SECTIONS.map((section) => ({
 	{
 		planets.map(({ section, style }) => (
 			<a data-body={section.id} href={section.path} class="body" draggable="false" style={style}>
-				<span class="disc" aria-hidden="true" />
+				<span class="disc" aria-hidden="true">
+					<Planet id={section.id} />
+				</span>
 				<span class="label" data-label>
 					<span class="label-text">{section.name}</span>
 				</span>
@@ -191,22 +195,7 @@ const rings = SECTIONS.map((section) => ({
 		position: absolute;
 		inset: 0;
 		border-radius: 50%;
-		background: var(--c);
-		box-shadow: inset calc(var(--d) * -0.1) calc(var(--d) * -0.08) 0 rgb(0 0 0 / 0.16);
 		transition: transform 0.2s ease;
-	}
-	.sun-disc {
-		display: grid;
-		place-items: center;
-		background: radial-gradient(circle at 35% 30%, #b98bff, #8a3ff0 58%, #5a22b8);
-		box-shadow:
-			0 0 calc(var(--d) * 0.25) rgb(138 63 240 / 0.55),
-			inset calc(var(--d) * -0.06) calc(var(--d) * -0.06) calc(var(--d) * 0.1) rgb(40 0 90 / 0.35);
-		font-size: calc(var(--d) * 0.38);
-		font-weight: 700;
-		line-height: 1;
-		letter-spacing: -0.03em;
-		color: #fff;
 	}
 	/* No-JavaScript fallback: hover and focus enlarge the planet. When live, system.ts scales the body. */
 	.system:not([data-live]) .body:hover .disc,

@@ -216,22 +216,6 @@
   --d: 7rem;
   width: var(--d);
   height: var(--d);
-  border-radius: 50%;
-  background: var(--c);
-  box-shadow: inset calc(var(--d) * -0.1) calc(var(--d) * -0.08) 0 rgb(0 0 0 / 0.16);
-}
-.header-sphere-sun {
-  display: grid;
-  place-items: center;
-  background: radial-gradient(circle at 35% 30%, #b98bff, #8a3ff0 58%, #5a22b8);
-  box-shadow:
-    0 0 calc(var(--d) * 0.25) rgb(138 63 240 / 0.55),
-    inset calc(var(--d) * -0.06) calc(var(--d) * -0.06) calc(var(--d) * 0.1) rgb(40 0 90 / 0.35);
-  font-size: calc(var(--d) * 0.38);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.03em;
-  color: #fff;
 }
 @media (max-width: 640px) {
   .header-sphere {

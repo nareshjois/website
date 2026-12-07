@@ -1,3 +1,4 @@
+import { LIGHT_ANGLE } from '../components/world/art/shade';
 import { SECTIONS, SUN, SUN_SIZE } from '../sections';
 import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, rotToFront, stepInertia, type View } from './orbit';
 import { motionAllowed, onMotionChange } from './motion-pref';
@@ -32,7 +33,6 @@ const EASE_DRAG = 20;
 const EASE_TILT = 14;
 const EASE_PARALLAX = 3;
 
-/** Frame-rate independent exponential approach. */
 function takeLastBody(): string | null {
 	try {
 		const id = sessionStorage.getItem(LAST_BODY_KEY);
@@ -43,6 +43,7 @@ function takeLastBody(): string | null {
 	}
 }
 
+/** Frame-rate independent exponential approach. */
 function approach(current: number, target: number, rate: number, dt: number): number {
 	return current + (target - current) * (1 - Math.exp(-rate * dt));
 }
@@ -54,6 +55,8 @@ interface Body {
 	el: HTMLElement;
 	label: HTMLElement | null;
 	text: HTMLElement | null;
+	/** Planet shading, turned so the lit side faces the sun. */
+	shades: SVGElement[];
 	sun: boolean;
 	radius: number;
 	speed: number;
@@ -71,6 +74,8 @@ interface Body {
 	o: number;
 	ls: number;
 	lx: number;
+	/** Shade rotation, whole degrees. */
+	sr: number;
 }
 
 export function mountSystem(root: HTMLElement): () => void {
@@ -96,6 +101,7 @@ export function mountSystem(root: HTMLElement): () => void {
 			el,
 			label,
 			text: label?.firstElementChild instanceof HTMLElement ? label.firstElementChild : null,
+			shades: Array.from(el.querySelectorAll<SVGElement>('[data-shade]')),
 			sun: !section,
 			radius: section?.orbit.radius ?? 0,
 			speed: section?.orbit.speed ?? 0,
@@ -111,6 +117,7 @@ export function mountSystem(root: HTMLElement): () => void {
 			o: NaN,
 			ls: NaN,
 			lx: NaN,
+			sr: NaN,
 		};
 		bodies.push(body);
 		byElement.set(el, body);
@@ -119,6 +126,7 @@ export function mountSystem(root: HTMLElement): () => void {
 	for (const b of bodies) {
 		save(b.el, 'style');
 		if (b.label) save(b.label, 'style');
+		for (const shade of b.shades) save(shade, 'style');
 	}
 	for (const svg of svgs) {
 		save(svg, 'viewBox');
@@ -245,6 +253,13 @@ export function mountSystem(root: HTMLElement): () => void {
 				s *= p.scale;
 				z = p.z;
 				o = p.opacity;
+				// Turn the shading so the lit side faces the sun.
+				const toSun = (Math.atan2(view.cy - y, view.cx - x) * 180) / Math.PI;
+				const sr = Math.round(toSun - LIGHT_ANGLE);
+				if (sr !== b.sr) {
+					for (const shade of b.shades) shade.style.transform = `rotate(${sr}deg)`;
+					b.sr = sr;
+				}
 			}
 			const half = b.d0 / 2;
 			const tx = round2(x - half);
