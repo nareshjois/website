@@ -112,8 +112,20 @@ function approach(current: number, target: number, rate: number, dt: number): nu
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
+/**
+ * Where the sun and planets are drawn this frame, in viewport px, with their drawn radius:
+ * what the ambient stage (ambient-stage.ts) needs to keep its visitors clear of them.
+ */
+export interface SystemScene {
+	sun: { x: number; y: number };
+	/** The sun and every planet. */
+	bodies: { x: number; y: number; r: number }[];
+}
+
 interface Body {
 	el: HTMLElement;
+	/** This body in the scene, updated by render. */
+	at: { x: number; y: number; r: number };
 	label: HTMLElement | null;
 	text: HTMLElement | null;
 	/** Planet shading, turned so the lit side faces the sun. */
@@ -163,7 +175,8 @@ interface Entrance {
 	controls: { stop(): void } | null;
 }
 
-export function mountSystem(root: HTMLElement): () => void {
+/** `onFrame` runs after each frame of the orbit loop has been drawn (never during the entrance). */
+export function mountSystem(root: HTMLElement, onFrame?: (now: number, scene: SystemScene) => void): () => void {
 	const events = new AbortController();
 	const on = { signal: events.signal } as const;
 
@@ -184,6 +197,7 @@ export function mountSystem(root: HTMLElement): () => void {
 		const label = el.querySelector<HTMLElement>('[data-label]');
 		const body: Body = {
 			el,
+			at: { x: 0, y: 0, r: 0 },
 			label,
 			text: label?.firstElementChild instanceof HTMLElement ? label.firstElementChild : null,
 			shades: Array.from(el.querySelectorAll<SVGElement>('[data-shade]')),
@@ -225,6 +239,19 @@ export function mountSystem(root: HTMLElement): () => void {
 	save(root, 'style');
 	const satEls = Array.from(root.querySelectorAll<HTMLElement>('[data-sat]'));
 	for (const el of satEls) save(el, 'style');
+	const scene: SystemScene = {
+		sun: bodies.find((b) => b.sun)?.at ?? { x: 0, y: 0 },
+		bodies: bodies.map((b) => b.at),
+	};
+	// The system's place in the viewport, for the scene: measured with the layout, not per frame.
+	let rootX = 0;
+	let rootY = 0;
+	function measureOffset() {
+		const r = root.getBoundingClientRect();
+		rootX = r.left;
+		rootY = r.top;
+	}
+
 	// The sky is a sibling of the system, so its pointer offsets (px) are set on it directly.
 	const sky = document.querySelector<HTMLElement>('[data-sky]');
 
@@ -293,6 +320,7 @@ export function mountSystem(root: HTMLElement): () => void {
 		width = root.clientWidth;
 		height = root.clientHeight;
 		if (!width || !height) return;
+		measureOffset();
 		const base = layoutFor(width, height);
 		baseCx = base.cx;
 		baseCy = base.cy;
@@ -366,6 +394,9 @@ export function mountSystem(root: HTMLElement): () => void {
 					b.sr = sr;
 				}
 			}
+			b.at.x = rootX + x;
+			b.at.y = rootY + y;
+			b.at.r = (b.d0 * s) / 2;
 			const half = b.d0 / 2;
 			const tx = round2(x - half);
 			const ty = round2(y - half);
@@ -629,6 +660,7 @@ export function mountSystem(root: HTMLElement): () => void {
 		}
 
 		render();
+		if (motion) onFrame?.(now, scene);
 		if (motion || !hoverSettled()) schedule();
 		else last = null;
 	}
@@ -683,6 +715,7 @@ export function mountSystem(root: HTMLElement): () => void {
 	const ro = new ResizeObserver(() => layout());
 	ro.observe(root);
 	window.addEventListener('orientationchange', layout, on);
+	window.addEventListener('scroll', measureOffset, { passive: true, signal: events.signal });
 	document.fonts?.ready.then(() => {
 		if (events.signal.aborted) return;
 		measureLabels();

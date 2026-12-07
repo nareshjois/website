@@ -2,6 +2,7 @@
 import type { ImageMetadata } from 'astro';
 import { ClientRouter } from 'astro:transitions';
 import BaseHead from '../components/BaseHead.astro';
+import Ambient from '../components/world/Ambient.astro';
 import Footer from '../components/Footer.astro';
 import Dock from '../components/world/Dock.astro';
 import MotionSwitch from '../components/world/MotionSwitch.astro';
@@ -43,6 +44,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 	</head>
 	<body>
 		<Sky variant={home ? 'full' : 'calm'} />
+		<Ambient variant={home ? 'full' : 'calm'} />
 		{
 			home ? (
 				<div class="fixed top-4 right-4 z-50">
@@ -65,7 +67,8 @@ const { title, description, image, type = 'website', current = null, home = fals
 	import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
 	import { SECTIONS, SUN } from '../sections';
 	import { applyMotionAttribute } from '../world/motion-pref';
-	import { LAST_BODY_KEY, mountSystem } from '../world/system';
+	import { mountAmbient } from '../world/ambient-stage';
+	import { LAST_BODY_KEY, mountSystem, type SystemScene } from '../world/system';
 
 	/*
 	 * Travelling between pages. The client router swaps <html> attributes for the new page's,
@@ -85,12 +88,49 @@ const { title, description, image, type = 'website', current = null, home = fals
 	let travelBody: string | undefined;
 	let travelFrom: [number, number] = [0, 0];
 
+	/** The home system's latest frame, and whoever wants its frames (the ambient stage). */
+	let scene: SystemScene | null = null;
+	let onSystemFrame: ((now: number) => void) | null = null;
+
 	/** Mount the home system exactly once per visit, and stop it when it leaves the page. */
 	function syncSystem() {
 		const root = document.querySelector<HTMLElement>('[data-system]');
 		if (system?.root === root) return;
 		system?.cleanup();
-		system = root ? { root, cleanup: mountSystem(root) } : null;
+		scene = null;
+		system = root
+			? {
+					root,
+					cleanup: mountSystem(root, (now, latest) => {
+						scene = latest;
+						onSystemFrame?.(now);
+					}),
+				}
+			: null;
+	}
+
+	/** The sky's passing visitors: one stage per page, started once the page is in and stopped before it goes. */
+	let stopAmbient: (() => void) | null = null;
+
+	function startAmbient() {
+		stopAmbient?.();
+		stopAmbient = null;
+		const layer = document.querySelector<SVGSVGElement>('[data-ambient]');
+		if (!layer) return;
+		const full = layer.dataset.ambient === 'full';
+		stopAmbient = mountAmbient(layer, {
+			variant: full ? 'full' : 'calm',
+			sun: () => scene?.sun ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+			bodies: () => scene?.bodies ?? [],
+			frames: full
+				? (tick) => {
+						onSystemFrame = tick;
+						return () => {
+							if (onSystemFrame === tick) onSystemFrame = null;
+						};
+					}
+				: undefined,
+		});
 	}
 
 	/** Section and About pages note where the visitor was, so the system can open with that body in front. */
@@ -129,7 +169,11 @@ const { title, description, image, type = 'website', current = null, home = fals
 		if (travel) document.documentElement.dataset.travel = travel;
 	});
 
+	document.addEventListener('astro:page-load', startAmbient);
+
 	document.addEventListener('astro:before-swap', (event) => {
+		stopAmbient?.();
+		stopAmbient = null;
 		const { viewTransition } = event as TransitionBeforeSwapEvent;
 		const done = travel;
 		viewTransition.finished.finally(() => {
