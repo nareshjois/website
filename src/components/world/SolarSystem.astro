@@ -1,0 +1,255 @@
+---
+import { SECTIONS, SUN, type SectionId } from '../../sections';
+import { angleAt, layoutFor, project } from '../../world/orbit';
+
+/**
+ * Without JavaScript the system is a fixed arrangement: the same layout maths run at a
+ * reference viewport and written as percentages of the container, so it reads as deliberate
+ * at any size. `mountSystem` (src/world/system.ts) takes over from these positions.
+ */
+const REF_W = 1440;
+const REF_H = 900;
+const ref = layoutFor(REF_W, REF_H);
+const frac = (value: number, of: number) => (value / of).toFixed(4);
+
+/** Sun diameter as a fraction of the largest orbit radius. */
+const SUN_SIZE = 0.34;
+
+/** Placeholder colours until the illustrated planets arrive. */
+const COLORS: Record<SectionId, string> = {
+	movies: '#d6307a',
+	code: '#3b8fe0',
+	photos: '#58c7ee',
+	sketches: '#9b5de5',
+	notes: '#f08ad0',
+	archive: '#6a6fb5',
+};
+
+const planets = SECTIONS.map((section) => {
+	const { radius, speed, phase, size } = section.orbit;
+	const p = project(angleAt(phase, speed, 0, 0), radius, ref);
+	return {
+		section,
+		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--z:${p.z};--o:${p.opacity.toFixed(3)};--size:${size};--c:${COLORS[section.id]}`,
+	};
+});
+
+const rings = SECTIONS.map((section) => ({
+	id: section.id,
+	rx: (ref.R * section.orbit.radius).toFixed(2),
+	ry: (ref.R * section.orbit.radius * ref.tilt).toFixed(2),
+}));
+---
+
+<div data-system class="system">
+	<svg
+		class="rings"
+		data-rings
+		aria-hidden="true"
+		focusable="false"
+		viewBox={`0 0 ${REF_W} ${REF_H}`}
+		preserveAspectRatio="none"
+	>
+		{
+			rings.map((ring) => (
+				<ellipse
+					data-ring={ring.id}
+					id={`ring-${ring.id}`}
+					cx={ref.cx}
+					cy={ref.cy}
+					rx={ring.rx}
+					ry={ring.ry}
+					fill="none"
+					stroke="#fff"
+					stroke-opacity="0.16"
+					stroke-width="1"
+					vector-effect="non-scaling-stroke"
+				/>
+			))
+		}
+	</svg>
+
+	<a
+		data-body={SUN.id}
+		href={SUN.path}
+		class="body sun"
+		aria-label={SUN.name}
+		draggable="false"
+		style={`--x:0.5;--y:0.5;--z:100;--o:1;--size:${SUN_SIZE}`}
+	>
+		<span class="disc sun-disc" aria-hidden="true">nj</span>
+	</a>
+
+	<!-- The near half of every ring, drawn over the sun so planets in front of it sit on their rings. -->
+	<svg
+		class="rings rings-front"
+		data-rings
+		aria-hidden="true"
+		focusable="false"
+		viewBox={`0 0 ${REF_W} ${REF_H}`}
+		preserveAspectRatio="none"
+	>
+		<defs>
+			<clipPath id="rings-front-clip" clipPathUnits="userSpaceOnUse">
+				<rect data-ring-clip x="0" y={ref.cy} width={REF_W} height={REF_H - ref.cy}></rect>
+			</clipPath>
+		</defs>
+		<g clip-path="url(#rings-front-clip)">
+			{rings.map((ring) => <use href={`#ring-${ring.id}`} />)}
+		</g>
+	</svg>
+
+	{
+		planets.map(({ section, style }) => (
+			<a data-body={section.id} href={section.path} class="body" draggable="false" style={style}>
+				<span class="disc" aria-hidden="true" />
+				<span class="label" data-label>
+					<span class="label-text">{section.name}</span>
+				</span>
+			</a>
+		))
+	}
+</div>
+
+<style>
+	:global(div:has(> main > [data-system])) {
+		display: flex;
+		flex-direction: column;
+		height: 100dvh;
+	}
+	:global(main:has(> [data-system])) {
+		flex: 1 1 0;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.system {
+		/* Largest orbit radius, matching layoutFor at the reference viewport. */
+		--edge: 1.75rem;
+		--R: min((100cqw - 2 * var(--edge)) * 0.44, 111.111cqh);
+		position: relative;
+		isolation: isolate;
+		overflow: hidden;
+		container-type: size;
+		/* One screen: the system takes what the footer leaves (fallback assumes a one-line footer). */
+		flex: 1 1 0;
+		height: calc(100dvh - 3.5rem);
+		min-height: 18rem;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.system[data-live] {
+		touch-action: none;
+		cursor: grab;
+	}
+	.system[data-live][data-dragging] {
+		cursor: grabbing;
+	}
+
+	.rings {
+		position: absolute;
+		inset: 0 var(--edge);
+		width: calc(100% - 2 * var(--edge));
+		height: 100%;
+		overflow: visible;
+		pointer-events: none;
+		z-index: 0;
+	}
+	.rings-front {
+		z-index: 100;
+	}
+	.system[data-live] .rings {
+		inset: 0;
+		width: 100%;
+	}
+
+	.body {
+		--d: calc(var(--R) * var(--size));
+		position: absolute;
+		/* Fractions of the container, inset at the sides so edge names are not cut off. */
+		left: calc(var(--edge) + (100% - 2 * var(--edge)) * var(--x));
+		top: calc(100% * var(--y));
+		z-index: var(--z);
+		opacity: var(--o);
+		display: block;
+		width: var(--d);
+		height: var(--d);
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+		color: #fff;
+		text-decoration: none;
+		outline: none;
+		-webkit-user-drag: none;
+	}
+	/* A slightly larger hit area than the drawn planet, for small planets and fingers. */
+	.body::before {
+		content: '';
+		position: absolute;
+		inset: -0.5rem;
+		border-radius: 50%;
+	}
+	.system[data-live] .body {
+		left: 0;
+		top: 0;
+		transform-origin: 50% 50%;
+		will-change: transform, opacity;
+	}
+
+	.disc {
+		position: absolute;
+		inset: 0;
+		border-radius: 50%;
+		background: var(--c);
+		box-shadow: inset calc(var(--d) * -0.1) calc(var(--d) * -0.08) 0 rgb(0 0 0 / 0.16);
+		transition: transform 0.2s ease;
+	}
+	.sun-disc {
+		display: grid;
+		place-items: center;
+		background: radial-gradient(circle at 35% 30%, #b98bff, #8a3ff0 58%, #5a22b8);
+		box-shadow:
+			0 0 calc(var(--d) * 0.25) rgb(138 63 240 / 0.55),
+			inset calc(var(--d) * -0.06) calc(var(--d) * -0.06) calc(var(--d) * 0.1) rgb(40 0 90 / 0.35);
+		font-size: calc(var(--d) * 0.38);
+		font-weight: 700;
+		line-height: 1;
+		letter-spacing: -0.03em;
+		color: #fff;
+	}
+	/* No-JavaScript fallback: hover and focus enlarge the planet. When live, system.ts scales the body. */
+	.system:not([data-live]) .body:hover .disc,
+	.system:not([data-live]) .body:focus-visible .disc {
+		transform: scale(1.2);
+	}
+	.body:focus-visible .disc {
+		outline: 2px solid #fff;
+		outline-offset: 4px;
+	}
+
+	/* Zero-width box centred under the planet; system.ts counter-scales it so names keep their size. */
+	.label {
+		position: absolute;
+		left: 50%;
+		top: 100%;
+		width: 0;
+		display: flex;
+		justify-content: center;
+		padding-top: 0.4rem;
+		transform-origin: 0 0;
+	}
+	.system[data-live] .label {
+		will-change: transform;
+	}
+	.label-text {
+		white-space: nowrap;
+		font-size: 0.8125rem;
+		font-weight: 500;
+		line-height: 1;
+		letter-spacing: 0.03em;
+		color: #fff;
+		text-shadow:
+			0 1px 2px rgb(0 0 0 / 0.7),
+			0 0 10px rgb(10 4 40 / 0.85);
+	}
+</style>

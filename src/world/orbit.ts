@@ -25,8 +25,9 @@ export function clampTilt(tilt: number): number {
 	return Math.min(TILT_MAX, Math.max(TILT_MIN, tilt));
 }
 
-export function layoutFor(width: number, height: number): View {
-	const tilt = clampTilt(height > width ? (TILT_DEFAULT * height) / width : TILT_DEFAULT);
+/** Pass `tiltOverride` to size the system for a tilt the visitor has dragged to. */
+export function layoutFor(width: number, height: number, tiltOverride?: number): View {
+	const tilt = clampTilt(tiltOverride ?? (height > width ? (TILT_DEFAULT * height) / width : TILT_DEFAULT));
 	const R = Math.min(width * 0.44, (height * 0.4) / tilt);
 	return { cx: width / 2, cy: height / 2, tilt, R };
 }
