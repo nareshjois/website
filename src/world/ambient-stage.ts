@@ -25,8 +25,11 @@ export interface AmbientOptions {
 	sun: () => Point;
 	/** Everything to keep clear of, the sun included. Planets' names hang below them. */
 	bodies: () => Circle[];
-	/** Subscribe `tick` to someone else's frame loop (the home system's); without it the stage runs its own. */
-	frames?: (tick: (now: number) => void) => () => void;
+	/**
+	 * Subscribe `tick` to someone else's frame loop (the home system's); without it the stage runs its
+	 * own. `tick(null)` says the frames have stopped (the system paused): everything showing is cleared.
+	 */
+	frames?: (tick: (now: number | null) => void) => () => void;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -39,8 +42,8 @@ const SYMBOL: Record<AmbientKind, string> = {
 	rocket: 'amb-rocket',
 };
 
-/** While sleeping between events (calm), check back this often, ms. */
-const SLEEP_MS = 1000;
+/** Inner pages: seconds between shooting stars, so they stay occasional (home uses the scheduler's default). */
+const CALM_GAP: readonly [number, number] = [20, 45];
 /** Clearance kept around bodies, px at scale 1. */
 const PAD = 14;
 /** A planet's name: centred this far below the planet's edge, and this big (half sizes), px. */
@@ -194,7 +197,11 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 					y0 = height * (0.08 + rand() * 0.6);
 				} else {
 					slope = (6 + rand() * 8) / DEG;
-					x0 = width * (0.1 + rand() * 0.8);
+					// The whole run stays on screen.
+					length = Math.min(length, width * 0.6);
+					const run = Math.cos(slope) * length;
+					const from = width * 0.05 + (dir > 0 ? 0 : run);
+					x0 = from + rand() * Math.max(0, width * 0.9 - run);
 					y0 = height * CALM_BAND * (0.2 + rand() * 0.4);
 				}
 			}
@@ -448,7 +455,7 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 	function tick(nowMs: number): boolean {
 		if (!motion || !visible) return false;
 		now = nowMs / 1000;
-		scheduler ??= createScheduler({ rng: Math.random, kinds, maxActive });
+		scheduler ??= createScheduler({ rng: Math.random, kinds, maxActive, gap: full ? undefined : CALM_GAP });
 		const events = scheduler.tick(now);
 		for (const event of events) {
 			let live = lives.get(event.id);
@@ -484,16 +491,27 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 		if (tick(ts)) raf = requestAnimationFrame(frame);
 		else sleep();
 	}
+	/** Sleep until the next event is due (at once if there is no schedule yet), then run frames while it shows. */
 	function sleep() {
-		if (timer || !motion || !visible) return;
-		timer = window.setTimeout(() => {
-			timer = 0;
-			frame(performance.now());
-		}, SLEEP_MS);
+		if (timer || raf || !motion || !visible) return;
+		const due = scheduler ? scheduler.nextAt() * 1000 - performance.now() : 0;
+		timer = window.setTimeout(
+			() => {
+				timer = 0;
+				frame(performance.now());
+			},
+			Math.max(0, due),
+		);
 	}
 
-	if (opts.frames) unsubscribe = opts.frames((ts) => tick(ts));
-	else sleep();
+	if (opts.frames) {
+		unsubscribe = opts.frames((ts) => {
+			if (ts === null) clearAll();
+			else tick(ts);
+		});
+	} else {
+		sleep();
+	}
 
 	function update() {
 		const running = motion && visible;

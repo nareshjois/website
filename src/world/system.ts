@@ -175,8 +175,11 @@ interface Entrance {
 	controls: { stop(): void } | null;
 }
 
-/** `onFrame` runs after each frame of the orbit loop has been drawn (never during the entrance). */
-export function mountSystem(root: HTMLElement, onFrame?: (now: number, scene: SystemScene) => void): () => void {
+/**
+ * `onFrame` runs after each frame of the orbit loop has been drawn (never during the entrance), and
+ * with `null` when the loop pauses (tab hidden, system off-screen, animations off, cleanup).
+ */
+export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, scene: SystemScene) => void): () => void {
 	const events = new AbortController();
 	const on = { signal: events.signal } as const;
 
@@ -674,6 +677,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number, scene: Sy
 		if (raf) cancelAnimationFrame(raf);
 		raf = 0;
 		last = null;
+		onFrame?.(null, scene);
 	}
 
 	// ---- Motion preference ----

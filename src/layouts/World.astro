@@ -90,7 +90,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 
 	/** The home system's latest frame, and whoever wants its frames (the ambient stage). */
 	let scene: SystemScene | null = null;
-	let onSystemFrame: ((now: number) => void) | null = null;
+	let onSystemFrame: ((now: number | null) => void) | null = null;
 
 	/** Mount the home system exactly once per visit, and stop it when it leaves the page. */
 	function syncSystem() {

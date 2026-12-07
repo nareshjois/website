@@ -37,17 +37,25 @@ const ALL_KINDS = Object.keys(DURATION) as AmbientKind[];
 
 /** The first event comes this long (s) after the first tick, or after a jump in time. */
 const FIRST: readonly [number, number] = [3, 8];
-/** Seconds between one event's start and the next. */
+/** Seconds between one event's start and the next, unless the caller asks for another range. */
 const GAP: readonly [number, number] = [4, 14];
 /** A jump forward longer than this (s), such as a tab coming back, starts afresh rather than catching up. */
 const MAX_JUMP = 30;
 /** A spawn this late (s) still starts at its scheduled time; later ones start at the tick. */
 const CATCH_UP = 1;
 
-export function createScheduler(opts: { rng: () => number; kinds?: AmbientKind[]; maxActive?: number }): {
+export function createScheduler(opts: {
+	rng: () => number;
+	kinds?: AmbientKind[];
+	maxActive?: number;
+	/** Seconds between starts, [min, max]; default 4 to 14. */
+	gap?: readonly [number, number];
+}): {
 	tick(nowSeconds: number): AmbientEvent[];
+	/** When the next spawn is due (s), so a caller can sleep until then; NaN before the first tick. */
+	nextAt(): number;
 } {
-	const { rng, kinds = ALL_KINDS, maxActive = 2 } = opts;
+	const { rng, kinds = ALL_KINDS, maxActive = 2, gap = GAP } = opts;
 	const total = kinds.reduce((sum, kind) => sum + WEIGHT[kind], 0);
 	const between = ([min, max]: readonly [number, number]) => min + (max - min) * rng();
 
@@ -79,7 +87,7 @@ export function createScheduler(opts: { rng: () => number; kinds?: AmbientKind[]
 					const start = now - next < CATCH_UP ? next : now;
 					const kind = pick();
 					active.push({ id: nextId++, kind, start, duration: DURATION[kind], seed: Math.floor(rng() * 2 ** 32) });
-					next = start + between(GAP);
+					next = start + between(gap);
 				} else {
 					// Skipped: try again as soon as one of them has gone.
 					next = Math.min(...active.map((e) => e.start + e.duration));
@@ -87,5 +95,6 @@ export function createScheduler(opts: { rng: () => number; kinds?: AmbientKind[]
 			}
 			return active;
 		},
+		nextAt: () => next,
 	};
 }
