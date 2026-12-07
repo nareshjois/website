@@ -3,8 +3,8 @@ title: "The ‘Tab-Key’ Apocalypse"
 description: "Why I’m Coming Back to a World of Code-Bot Overlords"
 pubDate: "2026-03-14T11:02:23.000Z"
 heroImage: "/content/images/2026/03/tab-key-apocalypse.png"
-slug: "resurrection-20"
-tags: ["Devlopment"]
+slug: "the-tab-key-apocalypse"
+tags: ["Development"]
 ---
 
 ## Why I’m Coming Back to a World of Code-Bot Overlords
