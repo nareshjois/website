@@ -1,7 +1,7 @@
 import { animate, cubicBezier } from 'motion';
-import { LIGHT_ANGLE } from '../components/world/art/shade';
+import { LIGHT_ANGLE } from './shade';
 import { SECTIONS, SUN, SUN_SIZE } from '../sections';
-import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, rotToFront, stepInertia, type View } from './orbit';
+import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, rotToFront, stepInertia, type View, Z_SPAN, Z_SUN } from './orbit';
 import { motionAllowed, onMotionChange } from './motion-pref';
 
 /** sessionStorage: id of the last section or About page visited; the system opens with that body in front. */
@@ -42,6 +42,8 @@ const ENTRANCE_LABEL_FOR = 0.5;
 const ENTRANCE_MIN_SWEEP = 1.4;
 /** Just under the CSS fallback delay (SolarSystem.astro): after it the settled system is already showing. */
 const ENTRANCE_TOO_LATE_MS = 2800;
+/** The CSS fallback's fades (SolarSystem.astro, LogoSatellites.astro), left to finish if the script is late. */
+const FALLBACK_ANIMATIONS = ['entrance-fallback', 'sat-fallback'];
 /** Within a flight (0 to 1): the planet fades in over the satellite, then the satellite fades out. */
 const PLANET_FADE: readonly [number, number] = [0.35, 0.75];
 const SAT_FADE: readonly [number, number] = [0.65, 0.9];
@@ -255,8 +257,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		rootY = r.top;
 	}
 
-	// The sky is a sibling of the system, so its pointer offsets (px) are set on it directly.
-	const sky = document.querySelector<HTMLElement>('[data-sky]');
+	// The sky is a sibling of the system, so its pointer offsets (px) are set on its layers directly.
+	const skyLayers = Array.from(document.querySelectorAll<HTMLElement>('[data-sky] .sky-layer'));
 
 	// ---- State ----
 	let width = 0;
@@ -291,7 +293,6 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	// Entrance
 	const html = document.documentElement;
 	const entranceWanted = html.hasAttribute(ENTRANCE_ATTR);
-	markEntered();
 	let entrance: Entrance | null = null;
 	/** A press that skipped the entrance must not also follow a link. */
 	let swallowClick = false;
@@ -300,6 +301,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	let focused: Body | null = null;
 
 	let motion = motionAllowed();
+	// Only a visit with motion on counts as having seen the entrance: with it off, it still plays on a later visit.
+	if (motion) markEntered();
 	let pageVisible = document.visibilityState !== 'hidden';
 	let onScreen = true;
 	let raf = 0;
@@ -363,9 +366,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	function render() {
 		if (!width || !height) return;
 		// During the entrance the plane tips from face-on (1) to `tilt`, at the default size.
-		const eTilt = entrance
-			? lerp(1, tilt, easeTilt(clamp01((entrance.time - ENTRANCE_TILT_AT) / ENTRANCE_TILT_FOR)))
-			: tilt;
+		const eTilt = entrance ? lerp(1, tilt, tipped()) : tilt;
 		const R = entrance ? R0 : tilt === ringTilt ? ringR : layoutFor(width, height, tilt).R;
 		view.cx = baseCx + ox;
 		view.cy = baseCy + oy;
@@ -377,7 +378,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			let x = view.cx;
 			let y = view.cy;
 			let s = k * b.hover;
-			let z = 100;
+			let z = Z_SUN;
 			let o = 1;
 			if (!b.sun) {
 				const sat = entrance?.byBody.get(b);
@@ -458,14 +459,21 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		if (sx !== svgOx || sy !== svgOy) {
 			for (const svg of svgs) svg.style.transform = `translate(${sx}px, ${sy}px)`;
 			// The sky behind shifts the same way, less for each farther layer (Sky.astro).
-			sky?.style.setProperty('--px', String(sx));
-			sky?.style.setProperty('--py', String(sy));
+			for (const layer of skyLayers) {
+				layer.style.setProperty('--px', String(sx));
+				layer.style.setProperty('--py', String(sy));
+			}
 			svgOx = sx;
 			svgOy = sy;
 		}
 	}
 
 	// ---- Entrance ----
+	/** How far the orbit plane has tipped back during the entrance, 0 (face-on) to 1 (the system's tilt). */
+	function tipped(): number {
+		return entrance ? easeTilt(clamp01((entrance.time - ENTRANCE_TILT_AT) / ENTRANCE_TILT_FOR)) : 1;
+	}
+
 	function ringsShown(): number {
 		return entrance ? easeFade(clamp01((entrance.time - ENTRANCE_RINGS_AT) / ENTRANCE_RINGS_FOR)) : 1;
 	}
@@ -485,7 +493,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const r = lerp(r0, sat.body ? sat.body.radius * view.R : r0 * ENTRANCE_SPARE_DRIFT, reach);
 		const sin = Math.sin(a);
 		// Depth (scale, dimming) grows as the plane tips; stacking follows the side from the start, as in the logo.
-		const depth = (sin * (1 - view.tilt)) / (1 - tilt);
+		const depth = sin * tipped();
 		const satD = sat.size * sunD;
 		const size = lerp(satD, sat.body ? sat.body.d0 * (1 + 0.35 * depth) : satD * 0.5, reach);
 		return {
@@ -493,7 +501,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			y: view.cy + r * sin * view.tilt,
 			scale: sat.body ? size / sat.body.d0 : 1,
 			size,
-			z: Math.round(100 + 50 * sin),
+			z: Math.round(Z_SUN + Z_SPAN * sin),
 			opacity: depth < 0 ? 0.7 + 0.3 * (1 + depth) : 1,
 			planet: easeFade(within(u, PLANET_FADE)),
 			u,
@@ -584,12 +592,18 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		schedule();
 	}
 
-	// Any press skips the entrance. Captured on window, so the press itself reaches nothing else.
+	// Any press skips the entrance. Captured on window, so the press itself reaches nothing else,
+	// except on the animations switch, which also does its job.
+	const onSwitch = (e: Event) => !!(e.target as Element | null)?.closest?.('[data-motion-switch]');
 	window.addEventListener(
 		'pointerdown',
 		(e) => {
 			swallowClick = false;
 			if (!entrance) return;
+			if (onSwitch(e)) {
+				endEntrance();
+				return;
+			}
 			e.stopPropagation();
 			swallowClick = true;
 			endEntrance();
@@ -612,7 +626,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			swallowClick = false;
 			if (!entrance) return;
 			// Enter or Space on a focused link would follow it.
-			if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
+			if ((e.key === 'Enter' || e.key === ' ') && !onSwitch(e)) e.preventDefault();
 			endEntrance();
 		},
 		{ capture: true, signal: events.signal },
@@ -685,6 +699,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		motion = allowed;
 		if (!allowed) endEntrance();
 		if (allowed) {
+			// Turned on while looking at the system: that is the arrival, so no entrance later.
+			markEntered();
 			schedule();
 		} else {
 			// Freeze where things are.
@@ -894,6 +910,26 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	);
 	root.addEventListener('dragstart', (e) => e.preventDefault(), on);
 
+	/**
+	 * The script came too late for the entrance and the CSS fallback (SolarSystem.astro,
+	 * LogoSatellites.astro) is showing the settled system: let its fade finish rather than snap.
+	 * The fallback only sets opacity, and holds the loop's own values once it ends.
+	 */
+	function settleFallback() {
+		const fading = root
+			.getAnimations({ subtree: true })
+			.filter((a) => a instanceof CSSAnimation && FALLBACK_ANIMATIONS.includes(a.animationName));
+		if (!fading.length) {
+			html.removeAttribute(ENTRANCE_ATTR);
+			return;
+		}
+		Promise.all(fading.map((a) => a.finished))
+			.catch(() => {})
+			.then(() => {
+				if (!events.signal.aborted) html.removeAttribute(ENTRANCE_ATTR);
+			});
+	}
+
 	// ---- Start ----
 	root.setAttribute('data-live', '');
 	// A script that arrives after the CSS fallback finds the settled system already showing.
@@ -902,7 +938,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		if (entrance) root.setAttribute('data-entering', '');
 	}
 	// In the same task as the above, so nothing is painted in between.
-	html.removeAttribute(ENTRANCE_ATTR);
+	if (entranceWanted && !entrance) settleFallback();
+	else html.removeAttribute(ENTRANCE_ATTR);
 	layout();
 	if (entrance) {
 		const e = entrance;
@@ -934,8 +971,10 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		ro.disconnect();
 		clearTimeout(clearSuppress);
 		if (pointerId !== null && root.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId);
-		sky?.style.removeProperty('--px');
-		sky?.style.removeProperty('--py');
+		for (const layer of skyLayers) {
+			layer.style.removeProperty('--px');
+			layer.style.removeProperty('--py');
+		}
 		root.removeAttribute('data-live');
 		root.removeAttribute('data-dragging');
 		for (let i = saved.length - 1; i >= 0; i--) {

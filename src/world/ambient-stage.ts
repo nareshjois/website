@@ -451,12 +451,12 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 		scheduler = null;
 	}
 
-	/** One step: returns whether anything is showing. */
-	function tick(nowMs: number): boolean {
+	/** One step: returns whether anything is showing. `slept`: woken by `sleep`, after a gap it chose. */
+	function tick(nowMs: number, slept = false): boolean {
 		if (!motion || !visible) return false;
 		now = nowMs / 1000;
 		scheduler ??= createScheduler({ rng: Math.random, kinds, maxActive, gap: full ? undefined : CALM_GAP });
-		const events = scheduler.tick(now);
+		const events = scheduler.tick(now, slept);
 		for (const event of events) {
 			let live = lives.get(event.id);
 			if (!live) {
@@ -486,9 +486,9 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 		raf = 0;
 		timer = 0;
 	}
-	function frame(ts: number) {
+	function frame(ts: number, slept = false) {
 		raf = 0;
-		if (tick(ts)) raf = requestAnimationFrame(frame);
+		if (tick(ts, slept)) raf = requestAnimationFrame((next) => frame(next));
 		else sleep();
 	}
 	/** Sleep until the next event is due (at once if there is no schedule yet), then run frames while it shows. */
@@ -498,7 +498,7 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 		timer = window.setTimeout(
 			() => {
 				timer = 0;
-				frame(performance.now());
+				frame(performance.now(), true);
 			},
 			Math.max(0, due),
 		);

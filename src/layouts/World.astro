@@ -54,7 +54,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 				<Dock current={current ?? null} />
 			)
 		}
-		<div data-world-content class={home ? 'relative z-10' : 'relative z-10 max-[640px]:pb-20'}>
+		<div data-world-content class={home ? 'relative z-10' : 'relative z-10 max-[640px]:pb-[calc(5rem+env(safe-area-inset-bottom))]'}>
 			<main class={home ? '' : 'pt-24 px-4 max-[640px]:pt-8'}>
 				<slot />
 			</main>
@@ -158,8 +158,15 @@ const { title, description, image, type = 'website', current = null, home = fals
 		);
 	}
 
+	/** Each navigation's own token, so only the latest one clears data-travel. */
+	let journey = 0;
+	function endTravel(token: number) {
+		if (journey === token) delete document.documentElement.dataset.travel;
+	}
+
 	document.addEventListener('astro:before-preparation', (event) => {
-		const { from, to } = event as TransitionBeforePreparationEvent;
+		const { from, to, signal } = event as TransitionBeforePreparationEvent;
+		const token = ++journey;
 		const fromBody = bodyAt(from);
 		const toBody = bodyAt(to);
 		travel = isHome(from) && toBody ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
@@ -167,6 +174,9 @@ const { title, description, image, type = 'website', current = null, home = fals
 		travelFrom = centreOf(focusBody(travelBody));
 		// Set before the old page is captured, so planet names stay out of the flying snapshots.
 		if (travel) document.documentElement.dataset.travel = travel;
+		else delete document.documentElement.dataset.travel;
+		// A navigation abandoned before its swap (another one started) must not leave the page travelling.
+		signal.addEventListener('abort', () => endTravel(token), { once: true });
 	});
 
 	document.addEventListener('astro:page-load', startAmbient);
@@ -175,10 +185,8 @@ const { title, description, image, type = 'website', current = null, home = fals
 		stopAmbient?.();
 		stopAmbient = null;
 		const { viewTransition } = event as TransitionBeforeSwapEvent;
-		const done = travel;
-		viewTransition.finished.finally(() => {
-			if (travel === done) delete document.documentElement.dataset.travel;
-		});
+		const token = journey;
+		viewTransition.finished.finally(() => endTravel(token));
 	});
 
 	document.addEventListener('astro:after-swap', () => {

@@ -8,8 +8,8 @@
  * screen without stretching; the less important ones are dropped on small screens (data-tier).
  * Galaxies and nebulae are separate pictures sized in vmax, so they keep their shape.
  *
- * `full` (home) moves each layer with the pointer by its depth (--px/--py, set by the home
- * system); `calm` (every other page) keeps only the far layers, still, with slower drift.
+ * `full` (home) moves each layer with the pointer by its depth (--px/--py, set on each layer
+ * by the home system); `calm` (every other page) keeps only the far layers, still, with slower drift.
  */
 interface Props {
 	variant: 'full' | 'calm';
@@ -220,8 +220,8 @@ const galaxies = GALAXY_ZONES.map((zone, i) => {
 
 <div class="sky" data-sky={variant} aria-hidden="true">
 	<!-- Solid-color strips for Safari iOS 26+ toolbar tinting (samples fixed elements near edges) -->
-	<div class="fixed top-0 left-0 right-0 h-1 min-h-[4px] w-full pointer-events-none z-0 bg-[#001152]"></div>
-	<div class="fixed bottom-0 left-0 right-0 h-[3px] min-h-[3px] w-full pointer-events-none z-0 bg-[#001152]"></div>
+	<div class="fixed top-0 left-0 right-0 h-1 min-h-[4px] w-full pointer-events-none z-0 bg-(--sky-to)"></div>
+	<div class="fixed bottom-0 left-0 right-0 h-[3px] min-h-[3px] w-full pointer-events-none z-0 bg-(--sky-to)"></div>
 
 	<div class="sky-gradient"></div>
 
@@ -401,12 +401,23 @@ const galaxies = GALAXY_ZONES.map((zone, i) => {
 	}
 
 	/* ---- Layers: on home each shifts with the pointer by its depth ---- */
+	/* Set on each layer (system.ts) and not inherited, so the hundreds of shapes inside never restyle when they change. */
+	@property --px {
+		syntax: '<number>';
+		inherits: false;
+		initial-value: 0;
+	}
+	@property --py {
+		syntax: '<number>';
+		inherits: false;
+		initial-value: 0;
+	}
 	.sky-layer {
 		position: absolute;
 		inset: 0;
 	}
 	.sky[data-sky='full'] .sky-layer {
-		translate: calc(var(--px, 0) * var(--depth) * 1px) calc(var(--py, 0) * var(--depth) * 1px);
+		translate: calc(var(--px) * var(--depth) * 1px) calc(var(--py) * var(--depth) * 1px);
 		will-change: translate;
 	}
 

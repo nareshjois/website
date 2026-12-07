@@ -51,7 +51,11 @@ export function createScheduler(opts: {
 	/** Seconds between starts, [min, max]; default 4 to 14. */
 	gap?: readonly [number, number];
 }): {
-	tick(nowSeconds: number): AmbientEvent[];
+	/**
+	 * `slept`: the caller slept until `nextAt()` on purpose, so a long gap since the last tick is
+	 * expected, not a jump to start afresh from.
+	 */
+	tick(nowSeconds: number, slept?: boolean): AmbientEvent[];
 	/** When the next spawn is due (s), so a caller can sleep until then; NaN before the first tick. */
 	nextAt(): number;
 } {
@@ -74,8 +78,8 @@ export function createScheduler(opts: {
 	let last = NaN;
 
 	return {
-		tick(now) {
-			if (Number.isNaN(last) || now - last > MAX_JUMP) {
+		tick(now, slept = false) {
+			if (Number.isNaN(last) || (!slept && now - last > MAX_JUMP)) {
 				active = [];
 				next = now + between(FIRST);
 			}

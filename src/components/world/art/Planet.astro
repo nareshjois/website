@@ -14,9 +14,11 @@ import Sketches from './planets/Sketches.astro';
  */
 interface Props {
 	id: SectionId;
+	/** Where this copy is drawn, when the page has another copy of the same planet: keeps its ids unique. */
+	place?: string;
 }
 
-const { id } = Astro.props;
+const { id, place } = Astro.props;
 
 const DRAWINGS = {
 	movies: Movies,
@@ -28,8 +30,8 @@ const DRAWINGS = {
 } as const;
 
 const Drawing = DRAWINGS[id];
-// Gradient and clip ids must be unique on the page: the same planet can appear twice (home or header, and dock).
-const p = `${id}-${Math.random().toString(36).slice(2, 8)}`;
+// Gradient and clip ids must be unique on the page: the same planet can appear twice (header and dock).
+const p = place ? `planet-${id}-${place}` : `planet-${id}`;
 ---
 
 <span class="planet" aria-hidden="true">

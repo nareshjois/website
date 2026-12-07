@@ -8,10 +8,12 @@
 interface Props {
 	/** The soft glow behind the sphere, for the home system. */
 	glow?: boolean;
+	/** Where this copy is drawn, when the page has another copy of the sun: keeps its ids unique. */
+	place?: string;
 }
 
-const { glow = false } = Astro.props;
-const p = `sun-${Math.random().toString(36).slice(2, 8)}`;
+const { glow = false, place } = Astro.props;
+const p = place ? `sun-${place}` : 'sun';
 ---
 
 <span class="sun-art" aria-hidden="true">

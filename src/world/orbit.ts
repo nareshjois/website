@@ -3,6 +3,13 @@ export const TILT_MAX = 0.95;
 export const TILT_DEFAULT = 0.36;
 /** Angle nearest the viewer. */
 export const FRONT = Math.PI / 2;
+/**
+ * Stacking: the sun (and the near half of the rings) sits at Z_SUN; a body at depth d (-1 back to
+ * 1 front) at Z_SUN + Z_SPAN * d. Fine-grained, so the nearer of two close bodies is on top and
+ * takes the press where their hit areas overlap.
+ */
+export const Z_SUN = 1000;
+export const Z_SPAN = 500;
 
 /** R is the largest orbit radius in px. */
 export interface View {
@@ -39,7 +46,7 @@ export function project(angle: number, radiusFraction: number, view: View): Proj
 		y: view.cy + view.R * radiusFraction * depth * view.tilt,
 		depth,
 		scale: 1 + 0.35 * depth,
-		z: Math.round(100 + 50 * depth),
+		z: Math.round(Z_SUN + Z_SPAN * depth),
 		opacity: depth < 0 ? 0.7 + 0.3 * (1 + depth) : 1,
 	};
 }

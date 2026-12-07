@@ -1,6 +1,6 @@
 ---
 import { SECTIONS, SUN, SUN_SIZE } from '../../sections';
-import { angleAt, layoutFor, project } from '../../world/orbit';
+import { angleAt, layoutFor, project, Z_SUN } from '../../world/orbit';
 import LogoSatellites from './art/LogoSatellites.astro';
 import Planet from './art/Planet.astro';
 import Sun from './art/Sun.astro';
@@ -65,7 +65,7 @@ const rings = SECTIONS.map((section) => ({
 		class="body sun"
 		aria-label={SUN.name}
 		draggable="false"
-		style={`--x:0.5;--y:0.5;--z:100;--o:1;--size:${SUN_SIZE};view-transition-name:body-${SUN.id}`}
+		style={`--x:0.5;--y:0.5;--z:${Z_SUN};--o:1;--size:${SUN_SIZE};view-transition-name:body-${SUN.id}`}
 	>
 		<span class="disc" aria-hidden="true"><Sun glow /></span>
 	</a>
@@ -152,8 +152,9 @@ const rings = SECTIONS.map((section) => ({
 		pointer-events: none;
 		z-index: 0;
 	}
+	/* Z_SUN (src/world/orbit.ts): over the sun, under every body in front of it. */
 	.rings-front {
-		z-index: 100;
+		z-index: 1000;
 	}
 	.system[data-live] .rings {
 		inset: 0;

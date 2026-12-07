@@ -11,12 +11,15 @@ function prefersReducedMotion(): boolean {
 	}
 }
 
+/** The switch's last setting, for when storage is unavailable (private mode): it lasts as long as the page. */
+let remembered: boolean | null = null;
+
 export function getAnimationsOff(): boolean {
 	if (typeof window === 'undefined') return false;
 	try {
 		return window.localStorage.getItem(STORAGE_KEY) === 'true';
 	} catch {
-		return false;
+		return remembered ?? false;
 	}
 }
 
@@ -27,6 +30,7 @@ export function applyMotionAttribute(): void {
 
 export function setAnimationsOff(off: boolean): void {
 	if (typeof window === 'undefined') return;
+	remembered = off;
 	try {
 		window.localStorage.setItem(STORAGE_KEY, String(off));
 	} catch {
