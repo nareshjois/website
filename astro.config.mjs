@@ -7,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 
 import cloudflare from '@astrojs/cloudflare';
+import { remarkContentImages } from './src/plugins/remark-content-images.mjs';
 
 // https://astro.build/config
 export default defineConfig({
@@ -180,6 +181,8 @@ export default defineConfig({
 	},
 
   markdown: {
+      // Route `/content/images/...` body images through Astro's asset pipeline
+      remarkPlugins: [remarkContentImages],
       shikiConfig: {
           theme: 'github-dark',
           wrap: true,
