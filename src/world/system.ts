@@ -1,3 +1,4 @@
+import { animate, cubicBezier } from 'motion';
 import { LIGHT_ANGLE } from '../components/world/art/shade';
 import { SECTIONS, SUN, SUN_SIZE } from '../sections';
 import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, rotToFront, stepInertia, type View } from './orbit';
@@ -5,6 +6,58 @@ import { motionAllowed, onMotionChange } from './motion-pref';
 
 /** sessionStorage: id of the last section or About page visited; the system opens with that body in front. */
 export const LAST_BODY_KEY = 'world:last-body';
+
+/**
+ * sessionStorage: set once the visitor has seen the system this session, so the entrance plays
+ * only on the first arrival. World.astro's inline script reads it (and LAST_BODY_KEY) by name.
+ */
+export const ENTERED_KEY = 'world:entered';
+/** Set on <html> before first paint by World.astro's inline script when the entrance should play. */
+const ENTRANCE_ATTR = 'data-entrance';
+
+/*
+ * The entrance, in seconds: the logo holds, then its satellites spiral out onto their orbits and
+ * turn into the planets while the orbit plane tips back, then the rings and names fade in.
+ */
+/** The logo, still, before anything moves. */
+const ENTRANCE_HOLD = 0.3;
+/** Flights leave outermost first, this far apart. */
+const ENTRANCE_STAGGER = 0.06;
+/** Flight time to the innermost orbit, plus this much more per unit of orbit radius. */
+const ENTRANCE_FLY = 1.1;
+const ENTRANCE_FLY_PER_RADIUS = 0.4;
+/** The orbit plane tips from face-on (the logo) to the system's tilt. */
+const ENTRANCE_TILT_AT = 0.6;
+const ENTRANCE_TILT_FOR = 1.0;
+/** Satellites with no planet drift out (to this times their distance), turn a little and fade. */
+const ENTRANCE_SPARE_FOR = 0.7;
+const ENTRANCE_SPARE_DRIFT = 1.6;
+const ENTRANCE_SPARE_TURN = 0.5;
+const ENTRANCE_RINGS_AT = 0.95;
+const ENTRANCE_RINGS_FOR = 0.8;
+/** A planet's name starts to appear this long before it arrives. */
+const ENTRANCE_LABEL_LEAD = 0.3;
+const ENTRANCE_LABEL_FOR = 0.5;
+/** Every flight turns at least this far (radians), all the same way as the orbits. */
+const ENTRANCE_MIN_SWEEP = 1.4;
+/** Just under the CSS fallback delay (SolarSystem.astro): after it the settled system is already showing. */
+const ENTRANCE_TOO_LATE_MS = 2800;
+/** Within a flight (0 to 1): the planet fades in over the satellite, then the satellite fades out. */
+const PLANET_FADE: readonly [number, number] = [0.35, 0.75];
+const SAT_FADE: readonly [number, number] = [0.65, 0.9];
+
+const easeSweep = cubicBezier(0.45, 0, 0.25, 1);
+const easeReach = cubicBezier(0.4, 0, 0.2, 1);
+const easeTilt = cubicBezier(0.45, 0, 0.3, 1);
+const easeFade = cubicBezier(0.4, 0, 0.6, 1);
+
+const TAU = Math.PI * 2;
+const mod = (n: number, m: number) => ((n % m) + m) % m;
+const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+/** Exactly `b` at u = 1, so the entrance ends exactly where the loop starts. */
+const lerp = (a: number, b: number, u: number) => a * (1 - u) + b * u;
+/** Progress of `n` through [from, to], 0 to 1. */
+const within = (n: number, [from, to]: readonly [number, number]) => clamp01((n - from) / (to - from));
 
 /** Radians of spin per px of horizontal drag. */
 const DRAG_SPIN = 0.006;
@@ -32,6 +85,14 @@ const EASE_HOVER = 11;
 const EASE_DRAG = 20;
 const EASE_TILT = 14;
 const EASE_PARALLAX = 3;
+
+function markEntered() {
+	try {
+		sessionStorage.setItem(ENTERED_KEY, '1');
+	} catch {
+		// storage unavailable: the entrance can play once per page load, never more
+	}
+}
 
 function takeLastBody(): string | null {
 	try {
@@ -76,6 +137,30 @@ interface Body {
 	lx: number;
 	/** Shade rotation, whole degrees. */
 	sr: number;
+}
+
+/** One of the logo's satellites (LogoSatellites.astro), during the entrance. */
+interface Sat {
+	el: HTMLElement;
+	/** The planet it becomes; null for a spare, which fades away. */
+	body: Body | null;
+	/** Start: angle from the sun's centre, distance and diameter as fractions of the sun's diameter. */
+	a0: number;
+	r0: number;
+	size: number;
+	/** Radians turned on the way out. */
+	sweep: number;
+	start: number;
+	duration: number;
+}
+
+interface Entrance {
+	sats: Sat[];
+	byBody: Map<Body, Sat>;
+	/** The rotation the orbit loop starts from. */
+	rot: number;
+	time: number;
+	controls: { stop(): void } | null;
 }
 
 export function mountSystem(root: HTMLElement): () => void {
@@ -138,6 +223,8 @@ export function mountSystem(root: HTMLElement): () => void {
 	}
 	if (clip) for (const attr of ['y', 'width', 'height']) save(clip, attr);
 	save(root, 'style');
+	const satEls = Array.from(root.querySelectorAll<HTMLElement>('[data-sat]'));
+	for (const el of satEls) save(el, 'style');
 	// The sky is a sibling of the system, so its pointer offsets (px) are set on it directly.
 	const sky = document.querySelector<HTMLElement>('[data-sky]');
 
@@ -170,6 +257,14 @@ export function mountSystem(root: HTMLElement): () => void {
 	let velocity = 0;
 	let inertiaAcc = 0;
 	let speedFactor = 1;
+
+	// Entrance
+	const html = document.documentElement;
+	const entranceWanted = html.hasAttribute(ENTRANCE_ATTR);
+	markEntered();
+	let entrance: Entrance | null = null;
+	/** A press that skipped the entrance must not also follow a link. */
+	let swallowClick = false;
 
 	let hovered: Body | null = null;
 	let focused: Body | null = null;
@@ -208,6 +303,9 @@ export function mountSystem(root: HTMLElement): () => void {
 			b.el.style.setProperty('--d', `${round2(b.d0)}px`);
 			b.tx = NaN;
 		}
+		if (entrance) {
+			for (const sat of entrance.sats) sat.el.style.setProperty('--d', `${round2(sat.size * SUN_SIZE * R0)}px`);
+		}
 		for (const svg of svgs) svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
 		for (const ring of rings) {
 			ring?.setAttribute('cx', String(round2(baseCx)));
@@ -233,10 +331,14 @@ export function mountSystem(root: HTMLElement): () => void {
 	// ---- Rendering: transform and opacity only, written when they change ----
 	function render() {
 		if (!width || !height) return;
-		const R = tilt === ringTilt ? ringR : layoutFor(width, height, tilt).R;
+		// During the entrance the plane tips from face-on (1) to `tilt`, at the default size.
+		const eTilt = entrance
+			? lerp(1, tilt, easeTilt(clamp01((entrance.time - ENTRANCE_TILT_AT) / ENTRANCE_TILT_FOR)))
+			: tilt;
+		const R = entrance ? R0 : tilt === ringTilt ? ringR : layoutFor(width, height, tilt).R;
 		view.cx = baseCx + ox;
 		view.cy = baseCy + oy;
-		view.tilt = tilt;
+		view.tilt = eTilt;
 		view.R = R;
 		const k = R / R0;
 
@@ -247,12 +349,15 @@ export function mountSystem(root: HTMLElement): () => void {
 			let z = 100;
 			let o = 1;
 			if (!b.sun) {
-				const p = project(angleAt(b.phase, b.speed, t, rot), b.radius, view);
+				const sat = entrance?.byBody.get(b);
+				const flight = sat ? fly(sat) : null;
+				const p = flight ?? project(angleAt(b.phase, b.speed, t, rot), b.radius, view);
 				x = p.x;
 				y = p.y;
 				s *= p.scale;
 				z = p.z;
 				o = p.opacity;
+				if (entrance) o *= flight ? flight.planet : ringsShown();
 				// Turn the shading so the lit side faces the sun.
 				const toSun = (Math.atan2(view.cy - y, view.cx - x) * 180) / Math.PI;
 				const sr = Math.round(toSun - LIGHT_ANGLE);
@@ -280,6 +385,11 @@ export function mountSystem(root: HTMLElement): () => void {
 				b.el.style.opacity = String(op);
 				b.o = op;
 			}
+			if (b.label && entrance) {
+				const sat = entrance.byBody.get(b);
+				const at = sat ? sat.start + sat.duration - ENTRANCE_LABEL_LEAD : ENTRANCE_RINGS_AT;
+				b.label.style.opacity = String(round2(easeFade(clamp01((entrance.time - at) / ENTRANCE_LABEL_FOR))));
+			}
 			if (b.label) {
 				// Keep the name its normal size and inside the system's edges.
 				const min = LABEL_PAD + b.labelHalf;
@@ -293,14 +403,20 @@ export function mountSystem(root: HTMLElement): () => void {
 			}
 		}
 
-		if (tilt !== ringTilt) {
+		if (eTilt !== ringTilt || R !== ringR) {
 			for (let i = 0; i < rings.length; i++) {
 				const r = SECTIONS[i].orbit.radius * R;
 				rings[i]?.setAttribute('rx', String(round2(r)));
-				rings[i]?.setAttribute('ry', String(round2(r * tilt)));
+				rings[i]?.setAttribute('ry', String(round2(r * eTilt)));
 			}
-			ringTilt = tilt;
+			ringTilt = eTilt;
 			ringR = R;
+		}
+
+		if (entrance) {
+			const shown = String(round2(ringsShown()));
+			for (const svg of svgs) svg.style.opacity = shown;
+			for (const sat of entrance.sats) renderSat(sat);
 		}
 
 		const sx = round2(ox);
@@ -314,6 +430,159 @@ export function mountSystem(root: HTMLElement): () => void {
 			svgOy = sy;
 		}
 	}
+
+	// ---- Entrance ----
+	function ringsShown(): number {
+		return entrance ? easeFade(clamp01((entrance.time - ENTRANCE_RINGS_AT) / ENTRANCE_RINGS_FOR)) : 1;
+	}
+
+	/**
+	 * Where a satellite, and the planet it becomes, is now: a spiral in the orbit plane from its
+	 * place in the logo to the planet's starting place, while the plane tips back. At the end this
+	 * equals `project` for the loop's first frame. `scale` is the planet's; `size` is the diameter
+	 * both are drawn at, px; `planet` is how far the planet has faded in over the satellite.
+	 */
+	function fly(sat: Sat) {
+		const sunD = SUN_SIZE * R0;
+		const u = clamp01(((entrance?.time ?? Infinity) - sat.start) / sat.duration);
+		const reach = easeReach(u);
+		const a = sat.a0 + sat.sweep * (sat.body ? easeSweep(u) : reach);
+		const r0 = sat.r0 * sunD;
+		const r = lerp(r0, sat.body ? sat.body.radius * view.R : r0 * ENTRANCE_SPARE_DRIFT, reach);
+		const sin = Math.sin(a);
+		// Depth (scale, dimming) grows as the plane tips; stacking follows the side from the start, as in the logo.
+		const depth = (sin * (1 - view.tilt)) / (1 - tilt);
+		const satD = sat.size * sunD;
+		const size = lerp(satD, sat.body ? sat.body.d0 * (1 + 0.35 * depth) : satD * 0.5, reach);
+		return {
+			x: view.cx + r * Math.cos(a),
+			y: view.cy + r * sin * view.tilt,
+			scale: sat.body ? size / sat.body.d0 : 1,
+			size,
+			z: Math.round(100 + 50 * sin),
+			opacity: depth < 0 ? 0.7 + 0.3 * (1 + depth) : 1,
+			planet: easeFade(within(u, PLANET_FADE)),
+			u,
+		};
+	}
+
+	function renderSat(sat: Sat) {
+		const p = fly(sat);
+		const satD = sat.size * SUN_SIZE * R0;
+		const fade = sat.body ? within(p.u, SAT_FADE) : easeFade(p.u);
+		sat.el.style.transform = `translate(${round2(p.x - satD / 2)}px, ${round2(p.y - satD / 2)}px) scale(${round4(p.size / satD)})`;
+		sat.el.style.opacity = String(round2(p.opacity * (1 - fade)));
+		sat.el.style.zIndex = String(p.z);
+	}
+
+	/** Plan the entrance from the satellites in the page; null if none of them becomes a planet. */
+	function planEntrance(): Entrance | null {
+		const sats: Sat[] = [];
+		for (const el of satEls) {
+			const dx = parseFloat(el.style.getPropertyValue('--sx'));
+			const dy = parseFloat(el.style.getPropertyValue('--sy'));
+			const size = parseFloat(el.style.getPropertyValue('--sd'));
+			if (![dx, dy, size].every(Number.isFinite)) continue;
+			const body = bodies.find((b) => !b.sun && b.el.dataset.body === el.dataset.sat) ?? null;
+			sats.push({ el, body, a0: Math.atan2(dy, dx), r0: Math.hypot(dx, dy), size, sweep: 0, start: 0, duration: 0 });
+		}
+		const flights = sats.filter((s) => s.body);
+		if (!flights.length) return null;
+
+		// Every planet turns the way the orbits do. The loop's starting rotation is chosen to make the
+		// turns as even as can be: the largest gap between the raw turns (mod one turn) is left out.
+		const raw = flights.map((s) => mod(s.body!.phase - s.a0, TAU)).sort((m, n) => m - n);
+		let from = raw[0];
+		let gap = raw[0] + TAU - raw[raw.length - 1];
+		for (let i = 1; i < raw.length; i++) {
+			if (raw[i] - raw[i - 1] > gap) {
+				gap = raw[i] - raw[i - 1];
+				from = raw[i];
+			}
+		}
+		const startRot = ENTRANCE_MIN_SWEEP - from;
+
+		// The outermost leaves first and flies longest, so they all arrive together.
+		flights.sort((m, n) => n.body!.radius - m.body!.radius);
+		flights.forEach((s, i) => {
+			s.sweep = mod(s.body!.phase + startRot - s.a0, TAU);
+			s.start = ENTRANCE_HOLD + i * ENTRANCE_STAGGER;
+			s.duration = ENTRANCE_FLY + ENTRANCE_FLY_PER_RADIUS * s.body!.radius;
+		});
+		for (const s of sats) {
+			if (s.body) continue;
+			s.sweep = ENTRANCE_SPARE_TURN;
+			s.start = ENTRANCE_HOLD;
+			s.duration = ENTRANCE_SPARE_FOR;
+		}
+		return { sats, byBody: new Map(flights.map((s) => [s.body!, s])), rot: startRot, time: 0, controls: null };
+	}
+
+	function entranceLength(e: Entrance): number {
+		let end = ENTRANCE_RINGS_AT + ENTRANCE_RINGS_FOR;
+		for (const s of e.sats) {
+			end = Math.max(end, s.start + s.duration + (s.body ? ENTRANCE_LABEL_FOR - ENTRANCE_LABEL_LEAD : 0));
+		}
+		return end;
+	}
+
+	/** Finish or skip the entrance: the loop takes over from exactly where it ends. */
+	function endEntrance() {
+		if (!entrance) return;
+		const { controls, sats } = entrance;
+		rot = entrance.rot;
+		entrance = null;
+		controls?.stop();
+		t = 0;
+		// The orbits gather speed from rest.
+		speedFactor = 0;
+		last = null;
+		root.removeAttribute('data-entering');
+		for (const sat of sats) {
+			for (const prop of ['transform', 'opacity', 'z-index', '--d']) sat.el.style.removeProperty(prop);
+		}
+		for (const svg of svgs) svg.style.removeProperty('opacity');
+		for (const b of bodies) {
+			b.label?.style.removeProperty('opacity');
+			b.tx = b.o = b.z = NaN;
+		}
+		render();
+		schedule();
+	}
+
+	// Any press skips the entrance. Captured on window, so the press itself reaches nothing else.
+	window.addEventListener(
+		'pointerdown',
+		(e) => {
+			swallowClick = false;
+			if (!entrance) return;
+			e.stopPropagation();
+			swallowClick = true;
+			endEntrance();
+		},
+		{ capture: true, signal: events.signal },
+	);
+	window.addEventListener(
+		'click',
+		(e) => {
+			if (!swallowClick) return;
+			swallowClick = false;
+			e.preventDefault();
+			e.stopPropagation();
+		},
+		{ capture: true, signal: events.signal },
+	);
+	window.addEventListener(
+		'keydown',
+		(e) => {
+			swallowClick = false;
+			if (!entrance) return;
+			// Enter or Space on a focused link would follow it.
+			if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
+			endEntrance();
+		},
+		{ capture: true, signal: events.signal },
+	);
 
 	// ---- Frame loop ----
 	function active(): boolean {
@@ -365,7 +634,7 @@ export function mountSystem(root: HTMLElement): () => void {
 	}
 
 	function schedule() {
-		if (raf || !pageVisible || !onScreen) return;
+		if (raf || entrance || !pageVisible || !onScreen) return;
 		raf = requestAnimationFrame(frame);
 	}
 
@@ -378,6 +647,7 @@ export function mountSystem(root: HTMLElement): () => void {
 	// ---- Motion preference ----
 	const offMotion = onMotionChange((allowed) => {
 		motion = allowed;
+		if (!allowed) endEntrance();
 		if (allowed) {
 			schedule();
 		} else {
@@ -589,10 +859,37 @@ export function mountSystem(root: HTMLElement): () => void {
 
 	// ---- Start ----
 	root.setAttribute('data-live', '');
+	// A script that arrives after the CSS fallback finds the settled system already showing.
+	if (entranceWanted && motion && !front && performance.now() < ENTRANCE_TOO_LATE_MS) {
+		entrance = planEntrance();
+		if (entrance) root.setAttribute('data-entering', '');
+	}
+	// In the same task as the above, so nothing is painted in between.
+	html.removeAttribute(ENTRANCE_ATTR);
 	layout();
+	if (entrance) {
+		const e = entrance;
+		const length = entranceLength(e);
+		e.controls = animate(0, length, {
+			duration: length,
+			ease: 'linear',
+			onUpdate: (time) => {
+				if (entrance !== e) return;
+				e.time = time;
+				render();
+			},
+			onComplete: () => {
+				if (entrance === e) endEntrance();
+			},
+		});
+	}
 	schedule();
 
 	return () => {
+		entrance?.controls?.stop();
+		entrance = null;
+		root.removeAttribute('data-entering');
+		html.removeAttribute(ENTRANCE_ATTR);
 		events.abort();
 		pause();
 		offMotion();

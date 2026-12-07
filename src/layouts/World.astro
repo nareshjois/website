@@ -29,6 +29,14 @@ const { title, description, image, type = 'website', current = null, home = fals
 				var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 				document.documentElement.setAttribute('data-motion', off || reduced ? 'off' : 'on');
 			} catch (e) {}
+			// The home page's entrance (src/world/system.ts), decided before first paint so the settled system never flashes first.
+			if (location.pathname === '/' && document.documentElement.getAttribute('data-motion') === 'on') {
+				var seen = null;
+				try {
+					seen = sessionStorage.getItem('world:entered') || sessionStorage.getItem('world:last-body');
+				} catch (e) {}
+				if (!seen) document.documentElement.setAttribute('data-entrance', '');
+			}
 		</script>
 		<BaseHead title={title} description={description} image={image} type={type} />
 		<ClientRouter />

@@ -1,6 +1,7 @@
 ---
 import { SECTIONS, SUN, SUN_SIZE } from '../../sections';
 import { angleAt, layoutFor, project } from '../../world/orbit';
+import LogoSatellites from './art/LogoSatellites.astro';
 import Planet from './art/Planet.astro';
 import Sun from './art/Sun.astro';
 
@@ -30,7 +31,7 @@ const rings = SECTIONS.map((section) => ({
 }));
 ---
 
-<div data-system class="system">
+<div data-system class="system" style={`--sun-size:${SUN_SIZE}`}>
 	<svg
 		class="rings"
 		data-rings
@@ -68,6 +69,8 @@ const rings = SECTIONS.map((section) => ({
 	>
 		<span class="disc" aria-hidden="true"><Sun glow /></span>
 	</a>
+
+	<LogoSatellites />
 
 	<!-- The near half of every ring, drawn over the sun so planets in front of it sit on their rings. -->
 	<svg
@@ -118,6 +121,8 @@ const rings = SECTIONS.map((section) => ({
 		/* Largest orbit radius, matching layoutFor at the reference viewport. */
 		--edge: 1.75rem;
 		--R: min((100cqw - 2 * var(--edge)) * 0.44, 111.111cqh);
+		/* The sun is sized from the full width, exactly as system.ts sizes it, so the logo does not jump when the script takes over. */
+		--sun-d: calc(min(100cqw * 0.44, 111.111cqh) * var(--sun-size));
 		position: relative;
 		isolation: isolate;
 		overflow: hidden;
@@ -173,6 +178,9 @@ const rings = SECTIONS.map((section) => ({
 		outline: none;
 		-webkit-user-drag: none;
 	}
+	.sun {
+		--d: var(--sun-d);
+	}
 	/* A hit area larger than the drawn planet (never under 4rem, so still about 40px at the back), for small planets and fingers. */
 	.body::before {
 		content: '';
@@ -189,6 +197,21 @@ const rings = SECTIONS.map((section) => ({
 		top: 0;
 		transform-origin: 50% 50%;
 		will-change: transform, opacity;
+	}
+
+	/*
+	 * The entrance (system.ts), decided before first paint by World.astro's inline script: until
+	 * the script takes over, the logo shows (LogoSatellites) and the planets and rings are hidden.
+	 * Should the script never run, the settled system fades in after a few seconds.
+	 */
+	:global(html[data-entrance]) .body:not(.sun),
+	:global(html[data-entrance]) .rings {
+		animation: entrance-fallback 0.8s ease 3s both;
+	}
+	@keyframes entrance-fallback {
+		from {
+			opacity: 0;
+		}
 	}
 
 	.disc {
