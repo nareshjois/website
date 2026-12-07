@@ -1,0 +1,43 @@
+---
+import type { ImageMetadata } from 'astro';
+import BaseHead from '../components/BaseHead.astro';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import Sky from '../components/world/Sky.astro';
+import type { SectionId } from '../sections';
+
+interface Props {
+	title: string;
+	description: string;
+	image?: ImageMetadata;
+	type?: 'website' | 'article';
+	current?: SectionId | 'about' | null;
+	home?: boolean;
+}
+
+const { title, description, image, type = 'website', current = null, home = false } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en" data-motion="on" data-current={current ?? undefined}>
+	<head>
+		<script is:inline>
+			try {
+				var off = localStorage.getItem('animations-off') === 'true';
+				var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+				document.documentElement.setAttribute('data-motion', off || reduced ? 'off' : 'on');
+			} catch (e) {}
+		</script>
+		<BaseHead title={title} description={description} image={image} type={type} />
+	</head>
+	<body>
+		<Sky variant={home ? 'full' : 'calm'} />
+		<div class="relative z-10">
+			<slot name="nav"><Header /></slot>
+			<main class={home ? '' : 'pt-20 px-4'}>
+				<slot />
+			</main>
+			<Footer />
+		</div>
+	</body>
+</html>

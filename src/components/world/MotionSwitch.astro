@@ -1,0 +1,33 @@
+---
+---
+
+<button
+	type="button"
+	role="switch"
+	aria-checked="true"
+	aria-label="Background animations"
+	title="Background animations"
+	data-motion-switch
+	class="inline-flex items-center gap-2 text-sm text-white cursor-pointer"
+>
+	<span class="relative inline-block h-5 w-9 rounded-full bg-white/20 transition-colors" data-track>
+		<span class="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform" data-thumb></span>
+	</span>
+	<span class="sr-only">Background animations</span>
+</button>
+
+<script>
+	import { getAnimationsOff, onMotionChange, setAnimationsOff } from '../../world/motion-pref';
+
+	document.querySelectorAll<HTMLButtonElement>('[data-motion-switch]').forEach((button) => {
+		const thumb = button.querySelector<HTMLElement>('[data-thumb]');
+		const sync = () => {
+			const on = !getAnimationsOff();
+			button.setAttribute('aria-checked', String(on));
+			if (thumb) thumb.style.transform = on ? 'translateX(16px)' : 'translateX(0)';
+		};
+		sync();
+		button.addEventListener('click', () => setAnimationsOff(!getAnimationsOff()));
+		onMotionChange(sync);
+	});
+</script>

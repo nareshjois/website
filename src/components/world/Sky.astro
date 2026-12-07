@@ -1,0 +1,17 @@
+---
+interface Props {
+	variant: 'full' | 'calm';
+}
+
+const { variant } = Astro.props;
+---
+
+<div class="sky" data-sky={variant} aria-hidden="true">
+	<!-- Solid-color strips for Safari iOS 26+ toolbar tinting (samples fixed elements near edges) -->
+	<div class="fixed top-0 left-0 right-0 h-1 min-h-[4px] w-full pointer-events-none z-0 bg-[#001152]"></div>
+	<div class="fixed bottom-0 left-0 right-0 h-[3px] min-h-[3px] w-full pointer-events-none z-0 bg-[#001152]"></div>
+	<div
+		class="fixed inset-0 min-h-[100dvh] w-screen pointer-events-none bg-[linear-gradient(40deg,rgb(108,0,162),rgb(0,17,82))]"
+	>
+	</div>
+</div>

@@ -1,11 +1,8 @@
 ---
 import { getCollection } from 'astro:content';
-import BaseHead from '../../components/BaseHead.astro';
 import BlogPostsGrid from '../../components/BlogPostsGrid';
-import Footer from '../../components/Footer.astro';
-import Header from '../../components/Header.astro';
 import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
-import { BackgroundGradientAnimation } from '../../components/ui/background-gradient-animation';
+import World from '../../layouts/World.astro';
 
 const posts = (await getCollection('blog')).sort(
 	(a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
@@ -26,18 +23,9 @@ const serializedPosts = posts.map((post) => ({
 }));
 ---
 
-<!doctype html>
-<html lang="en">
-	<head>
-		<BaseHead title={`Blog : ${SITE_TITLE}`} description={SITE_DESCRIPTION} />
-	</head>
-	<body>
-		<BackgroundGradientAnimation client:only>
-			<Header />
-			<main class="pt-20 flex justify-center px-4 mx-auto">
-				<BlogPostsGrid client:load posts={serializedPosts} />
-			</main>
-			<Footer />
-		</BackgroundGradientAnimation>
-	</body>
-</html>
+<World title={`Blog : ${SITE_TITLE}`} description={SITE_DESCRIPTION} current={null}>
+	<div class="flex flex-col items-center mx-auto">
+		<h1 class="text-2xl font-bold text-white mb-6">All posts</h1>
+		<BlogPostsGrid client:load posts={serializedPosts} />
+	</div>
+</World>
