@@ -11,15 +11,18 @@ export interface Section {
 
 /** Orbit order, inner to outer. */
 export const SECTIONS: readonly Section[] = [
-	{ id: 'movies', name: 'Movies', path: '/movies', blurb: 'Film, TV and game writing', orbit: { radius: 0.31, speed: 0.5, phase: 0.4, size: 0.2 } },
-	{ id: 'code', name: 'Code', path: '/code', blurb: 'Dev how-tos and opinions', orbit: { radius: 0.46, speed: 0.38, phase: 2.2, size: 0.22 } },
-	{ id: 'photos', name: 'Photos', path: '/photos', blurb: 'Photography portfolio', orbit: { radius: 0.61, speed: 0.3, phase: 4.0, size: 0.18 } },
-	{ id: 'sketches', name: 'Sketches', path: '/sketches', blurb: 'Drawings', orbit: { radius: 0.74, speed: 0.24, phase: 5.3, size: 0.13 } },
-	{ id: 'notes', name: 'Notes', path: '/notes', blurb: 'Opinion and personal pieces', orbit: { radius: 0.87, speed: 0.19, phase: 1.2, size: 0.14 } },
-	{ id: 'archive', name: 'Archive', path: '/archive', blurb: 'News reposts from 2006 to 2009', orbit: { radius: 1.0, speed: 0.12, phase: 3.1, size: 0.09 } },
+	{ id: 'movies', name: 'Movies', path: '/movies', blurb: 'Film, TV and game writing', orbit: { radius: 0.31, speed: 0.5, phase: 0.4, size: 0.12 } },
+	{ id: 'code', name: 'Code', path: '/code', blurb: 'Dev how-tos and opinions', orbit: { radius: 0.46, speed: 0.38, phase: 2.2, size: 0.13 } },
+	{ id: 'photos', name: 'Photos', path: '/photos', blurb: 'Photography portfolio', orbit: { radius: 0.61, speed: 0.3, phase: 4.0, size: 0.11 } },
+	{ id: 'sketches', name: 'Sketches', path: '/sketches', blurb: 'Drawings', orbit: { radius: 0.74, speed: 0.24, phase: 5.3, size: 0.08 } },
+	{ id: 'notes', name: 'Notes', path: '/notes', blurb: 'Opinion and personal pieces', orbit: { radius: 0.87, speed: 0.19, phase: 1.2, size: 0.09 } },
+	{ id: 'archive', name: 'Archive', path: '/archive', blurb: 'News reposts from 2006 to 2009', orbit: { radius: 1.0, speed: 0.12, phase: 3.1, size: 0.06 } },
 ];
 
 export const SUN = { id: 'about', name: 'About', path: '/about' } as const;
+
+/** Sun diameter as a fraction of the largest orbit radius. */
+export const SUN_SIZE = 0.26;
 
 export function getSection(id: SectionId): Section {
 	const section = SECTIONS.find((s) => s.id === id);

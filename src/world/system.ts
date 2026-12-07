@@ -1,4 +1,4 @@
-import { SECTIONS, SUN } from '../sections';
+import { SECTIONS, SUN, SUN_SIZE } from '../sections';
 import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, stepInertia, type View } from './orbit';
 import { motionAllowed, onMotionChange } from './motion-pref';
 
@@ -12,8 +12,6 @@ const HOVER_SCALE = 1.2;
 /** Largest view-centre offset from the pointer, px. */
 const PARALLAX_X = 8;
 const PARALLAX_Y = 5;
-/** Sun diameter as a fraction of the largest orbit radius. */
-const SUN_SIZE = 0.34;
 /** stepInertia decays velocity once per 60 Hz step; velocity is in radians per step. */
 const STEP = 1 / 60;
 /** Cap on release velocity so even a hard flick coasts under two radians: the system feels heavy. */
@@ -391,7 +389,9 @@ export function mountSystem(root: HTMLElement): () => void {
 	ro.observe(root);
 	window.addEventListener('orientationchange', layout, on);
 	document.fonts?.ready.then(() => {
-		if (!events.signal.aborted) measureLabels();
+		if (events.signal.aborted) return;
+		measureLabels();
+		render();
 	});
 
 	// ---- Hover and focus ----
@@ -461,7 +461,11 @@ export function mountSystem(root: HTMLElement): () => void {
 	root.addEventListener(
 		'pointerdown',
 		(e) => {
-			if (!e.isPrimary || e.button !== 0 || pointerId !== null) return;
+			if (!e.isPrimary || e.button !== 0) return;
+			// A press that never saw its release (lost outside the window) must not wedge the drag.
+			endDrag(false);
+			// Touching the system stops a coast.
+			velocity = 0;
 			pointerId = e.pointerId;
 			dragging = false;
 			startX = lastX = e.clientX;
@@ -522,11 +526,14 @@ export function mountSystem(root: HTMLElement): () => void {
 
 	function endDrag(coast: boolean, timeStamp = 0) {
 		if (pointerId === null) return;
+		const id = pointerId;
+		// Cleared first so the lostpointercapture from releasing below is ignored.
+		pointerId = null;
 		if (dragging) {
 			const held = timeStamp - lastMoveTime > RELEASE_HOLD_MS;
 			velocity = coast && !held ? Math.max(-MAX_VELOCITY, Math.min(MAX_VELOCITY, velEstimate)) : 0;
 			inertiaAcc = 0;
-			if (root.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId);
+			if (root.hasPointerCapture(id)) root.releasePointerCapture(id);
 			root.removeAttribute('data-dragging');
 		}
 		if (!isClick(moved) && dragging) {
@@ -536,11 +543,12 @@ export function mountSystem(root: HTMLElement): () => void {
 			clearSuppress = window.setTimeout(() => (suppressClick = false), 0);
 		}
 		dragging = false;
-		pointerId = null;
 	}
 
-	root.addEventListener('pointerup', (e) => e.pointerId === pointerId && endDrag(true, e.timeStamp), on);
-	root.addEventListener('pointercancel', (e) => e.pointerId === pointerId && endDrag(false), on);
+	// On window: before capture starts, the release can happen outside the system.
+	window.addEventListener('pointerup', (e) => e.pointerId === pointerId && endDrag(true, e.timeStamp), on);
+	window.addEventListener('pointercancel', (e) => e.pointerId === pointerId && endDrag(false), on);
+	root.addEventListener('lostpointercapture', (e) => e.pointerId === pointerId && endDrag(false), on);
 	root.addEventListener(
 		'click',
 		(e) => {

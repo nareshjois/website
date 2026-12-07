@@ -1,5 +1,5 @@
 ---
-import { SECTIONS, SUN, type SectionId } from '../../sections';
+import { SECTIONS, SUN, SUN_SIZE, type SectionId } from '../../sections';
 import { angleAt, layoutFor, project } from '../../world/orbit';
 
 /**
@@ -11,9 +11,6 @@ const REF_W = 1440;
 const REF_H = 900;
 const ref = layoutFor(REF_W, REF_H);
 const frac = (value: number, of: number) => (value / of).toFixed(4);
-
-/** Sun diameter as a fraction of the largest orbit radius. */
-const SUN_SIZE = 0.34;
 
 /** Placeholder colours until the illustrated planets arrive. */
 const COLORS: Record<SectionId, string> = {
@@ -182,11 +179,15 @@ const rings = SECTIONS.map((section) => ({
 		outline: none;
 		-webkit-user-drag: none;
 	}
-	/* A slightly larger hit area than the drawn planet, for small planets and fingers. */
+	/* A hit area larger than the drawn planet (never under 4rem, so still about 40px at the back), for small planets and fingers. */
 	.body::before {
 		content: '';
 		position: absolute;
-		inset: -0.5rem;
+		left: 50%;
+		top: 50%;
+		width: max(100% + 1rem, 4rem);
+		aspect-ratio: 1;
+		transform: translate(-50%, -50%);
 		border-radius: 50%;
 	}
 	.system[data-live] .body {
