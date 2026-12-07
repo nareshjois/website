@@ -918,7 +918,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	function settleFallback() {
 		const fading = root
 			.getAnimations({ subtree: true })
-			.filter((a) => a instanceof CSSAnimation && FALLBACK_ANIMATIONS.includes(a.animationName));
+			.filter((a) => 'animationName' in a && FALLBACK_ANIMATIONS.includes(String(a.animationName)));
 		if (!fading.length) {
 			html.removeAttribute(ENTRANCE_ATTR);
 			return;
@@ -937,8 +937,9 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		entrance = planEntrance();
 		if (entrance) root.setAttribute('data-entering', '');
 	}
-	// In the same task as the above, so nothing is painted in between.
-	if (entranceWanted && !entrance) settleFallback();
+	// In the same task as the above, so nothing is painted in between. Only a late script leaves the
+	// fallback to finish; otherwise (no entrance planned) the settled system shows at once.
+	if (entranceWanted && !entrance && performance.now() >= ENTRANCE_TOO_LATE_MS) settleFallback();
 	else html.removeAttribute(ENTRANCE_ATTR);
 	layout();
 	if (entrance) {

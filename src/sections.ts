@@ -5,8 +5,6 @@ export interface Section {
 	name: string;
 	path: string;
 	blurb: string;
-	/** Placeholder colour until the illustrated planets arrive. */
-	colour: string;
 	/** radius: fraction of largest orbit; speed: rad/s; phase: start angle; size: diameter as fraction of largest orbit radius */
 	orbit: { radius: number; speed: number; phase: number; size: number };
 }
