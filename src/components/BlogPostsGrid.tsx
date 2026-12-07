@@ -12,7 +12,7 @@ export type SerializedPost = {
   heroImage: { src: string; width?: number; height?: number } | null;
 };
 
-const BATCH_SIZE = 6;
+export const BATCH_SIZE = 6;
 
 function formatDate(isoDate: string) {
   return new Date(isoDate).toLocaleDateString("en-us", {

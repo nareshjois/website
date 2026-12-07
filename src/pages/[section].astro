@@ -1,6 +1,6 @@
 ---
 import { getCollection } from 'astro:content';
-import BlogPostsGrid from '../components/BlogPostsGrid';
+import BlogPostsGrid, { BATCH_SIZE as GRID_BATCH } from '../components/BlogPostsGrid';
 import { SITE_TITLE } from '../consts';
 import Planet from '../components/world/art/Planet.astro';
 import World from '../layouts/World.astro';
@@ -29,6 +29,8 @@ const serializedPosts = posts.map((post) => ({
 			}
 		: null,
 }));
+// BlogPostsGrid renders the featured post and its first batch on the server; the rest load as you scroll, so without JavaScript they are listed below.
+const hiddenPosts = posts.slice(1 + GRID_BATCH);
 ---
 
 <World title={`${section.name} : ${SITE_TITLE}`} description={section.blurb} current={section.id}>
@@ -48,6 +50,24 @@ const serializedPosts = posts.map((post) => ({
 				<p>Photos are coming soon.</p>
 			) : (
 				<BlogPostsGrid client:load posts={serializedPosts} />
+			)
+		}
+		{
+			section.id !== 'photos' && hiddenPosts.length > 0 && (
+				<noscript class="mt-8 block w-full max-w-5xl">
+					<ul class="w-full divide-y divide-white/10 rounded-xl border border-white/10 bg-[rgb(14_10_40/0.72)] text-white">
+						{hiddenPosts.map((post) => (
+							<li class="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-2">
+								<a href={`/blog/${post.id}/`} class="underline">
+									{post.data.title}
+								</a>
+								<time class="text-sm text-white/70" datetime={post.data.pubDate.toISOString()}>
+									{post.data.pubDate.toLocaleDateString('en-us', { year: 'numeric', month: 'short', day: 'numeric' })}
+								</time>
+							</li>
+						))}
+					</ul>
+				</noscript>
 			)
 		}
 		<a href="/blog" class="mt-8 underline">All posts</a>
