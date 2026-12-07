@@ -190,13 +190,20 @@
   }
   html {
     /* Match gradient background for iOS notch/safe areas (viewport-fit=cover) */
-    background-color: #001152;
+    background-color: var(--sky-to);
   }
   body {
     @apply text-foreground;
     /* So Safari (especially iOS 26+) uses this when sampling for toolbar tint */
-    background-color: #001152;
+    background-color: var(--sky-to);
   }
+}
+
+/* The sky's gradient (Sky.astro), also shown behind the snapshots while travelling. */
+:root {
+  --sky-from: rgb(108, 0, 162);
+  --sky-to: rgb(0, 17, 82);
+  --sky-gradient: linear-gradient(40deg, var(--sky-from), var(--sky-to));
 }
 
 /* Prose typography size overrides */
@@ -278,7 +285,14 @@ html[data-travel] [data-system] [data-label] {
 /* Behind the snapshots while they move, the same sky as the page (Sky.astro), not the bare canvas. */
 html[data-travel='in']::view-transition,
 html[data-travel='out']::view-transition {
-  background: linear-gradient(40deg, rgb(108, 0, 162), rgb(0, 17, 82));
+  background: var(--sky-gradient);
+}
+/* The snapshots move apart here, so blending them (plus-lighter) would brighten where they overlap. */
+html[data-travel='in']::view-transition-old(root),
+html[data-travel='in']::view-transition-new(root),
+html[data-travel='out']::view-transition-old(root),
+html[data-travel='out']::view-transition-new(root) {
+  mix-blend-mode: normal;
 }
 
 /* Into a planet: it grows into the header sphere, the system falls away, the page opens out of the sphere. */

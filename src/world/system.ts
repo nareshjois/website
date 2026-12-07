@@ -138,6 +138,8 @@ export function mountSystem(root: HTMLElement): () => void {
 	}
 	if (clip) for (const attr of ['y', 'width', 'height']) save(clip, attr);
 	save(root, 'style');
+	// The sky is a sibling of the system, so its pointer offsets (px) are set on it directly.
+	const sky = document.querySelector<HTMLElement>('[data-sky]');
 
 	// ---- State ----
 	let width = 0;
@@ -158,8 +160,6 @@ export function mountSystem(root: HTMLElement): () => void {
 	let svgOy = NaN;
 	let pxTarget = 0;
 	let pyTarget = 0;
-	let pxWritten = NaN;
-	let pyWritten = NaN;
 
 	let t = 0;
 	let rot = 0;
@@ -307,17 +307,11 @@ export function mountSystem(root: HTMLElement): () => void {
 		const sy = round2(oy);
 		if (sx !== svgOx || sy !== svgOy) {
 			for (const svg of svgs) svg.style.transform = `translate(${sx}px, ${sy}px)`;
+			// The sky behind shifts the same way, less for each farther layer (Sky.astro).
+			sky?.style.setProperty('--px', String(sx));
+			sky?.style.setProperty('--py', String(sy));
 			svgOx = sx;
 			svgOy = sy;
-		}
-
-		const px = Math.round((ox / PARALLAX_X) * 1000) / 1000;
-		const py = Math.round((oy / PARALLAX_Y) * 1000) / 1000;
-		if (px !== pxWritten || py !== pyWritten) {
-			root.style.setProperty('--px', String(px));
-			root.style.setProperty('--py', String(py));
-			pxWritten = px;
-			pyWritten = py;
 		}
 	}
 
@@ -606,6 +600,8 @@ export function mountSystem(root: HTMLElement): () => void {
 		ro.disconnect();
 		clearTimeout(clearSuppress);
 		if (pointerId !== null && root.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId);
+		sky?.style.removeProperty('--px');
+		sky?.style.removeProperty('--py');
 		root.removeAttribute('data-live');
 		root.removeAttribute('data-dragging');
 		for (let i = saved.length - 1; i >= 0; i--) {
