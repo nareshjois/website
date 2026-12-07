@@ -20,14 +20,18 @@
 	import { getAnimationsOff, onMotionChange, setAnimationsOff } from '../../world/motion-pref';
 
 	document.querySelectorAll<HTMLButtonElement>('[data-motion-switch]').forEach((button) => {
-		const thumb = button.querySelector<HTMLElement>('[data-thumb]');
 		const sync = () => {
 			const on = !getAnimationsOff();
 			button.setAttribute('aria-checked', String(on));
-			if (thumb) thumb.style.transform = on ? 'translateX(16px)' : 'translateX(0)';
 		};
 		sync();
 		button.addEventListener('click', () => setAnimationsOff(!getAnimationsOff()));
 		onMotionChange(sync);
 	});
 </script>
+
+<style>
+	[data-motion-switch][aria-checked='true'] [data-thumb] {
+		transform: translateX(16px);
+	}
+</style>
