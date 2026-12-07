@@ -28,7 +28,6 @@ export function getAnimationsOff(): boolean {
 	}
 }
 
-
 export function applyMotionAttribute(): void {
 	if (typeof document === 'undefined') return;
 	document.documentElement.setAttribute('data-motion', motionAllowed() ? 'on' : 'off');

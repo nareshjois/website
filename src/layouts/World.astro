@@ -72,7 +72,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 	import { LAST_BODY_KEY, SECTIONS, SUN } from '../sections';
 	import { applyMotionAttribute, onMotionChange } from '../world/motion-pref';
 	import { mountAmbient } from '../world/ambient-stage';
-	import type { SystemScene } from '../world/system';
+	import { mountSystem, type SystemScene } from '../world/system';
 
 	/*
 	 * Travelling between pages. The client router swaps <html> attributes for the new page's,
@@ -87,8 +87,6 @@ const { title, description, image, type = 'website', current = null, home = fals
 	const isHome = (url: URL) => url.pathname === '/';
 
 	let system: { root: HTMLElement; cleanup: () => void } | null = null;
-	/** The system root this page wants mounted, set before the controller has loaded. */
-	let wanted: HTMLElement | null = null;
 	let travel: Travel | null = null;
 	/** The body the camera flies through: the destination going in, the one being left going out. */
 	let travelBody: string | undefined;
@@ -98,33 +96,21 @@ const { title, description, image, type = 'website', current = null, home = fals
 	let scene: SystemScene | null = null;
 	let onSystemFrame: ((now: number | null) => void) | null = null;
 
-	/**
-	 * Mount the home system exactly once per visit, and stop it when it leaves the page. Its controller
-	 * loads only on pages that show it; a navigation while it loads leaves the mount to the newest page.
-	 * A slow load is handled by system.ts itself: past the entrance's deadline the CSS fallback finishes.
-	 */
+	/** Mount the home system exactly once per visit, and stop it when it leaves the page. */
 	function syncSystem() {
 		const root = document.querySelector<HTMLElement>('[data-system]');
-		if (wanted === root) return;
-		wanted = root;
+		if (system?.root === root) return;
 		system?.cleanup();
-		system = null;
 		scene = null;
-		if (!root) return;
-		import('../world/system')
-			.then(({ mountSystem }) => {
-				if (wanted !== root || system) return;
-				system = {
+		system = root
+			? {
 					root,
 					cleanup: mountSystem(root, (now, latest) => {
 						scene = latest;
 						onSystemFrame?.(now);
 					}),
-				};
-			})
-			.catch(() => {
-				// The controller failed to load: the no-JavaScript system (and its CSS fallback) stays.
-			});
+				}
+			: null;
 	}
 
 	/** The sky's passing visitors: one stage per page, started once the page is in and stopped before it goes. */
