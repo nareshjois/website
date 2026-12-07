@@ -25,11 +25,15 @@ const { title, description, image, type = 'website', current = null, home = fals
 <html lang="en" data-motion="on" data-current={current ?? undefined}>
 	<head>
 		<script is:inline>
+			var off = false;
+			var reduced = false;
 			try {
-				var off = localStorage.getItem('animations-off') === 'true';
-				var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-				document.documentElement.setAttribute('data-motion', off || reduced ? 'off' : 'on');
+				off = localStorage.getItem('animations-off') === 'true';
 			} catch (e) {}
+			try {
+				reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+			} catch (e) {}
+			document.documentElement.setAttribute('data-motion', off || reduced ? 'off' : 'on');
 			// The home page's entrance (src/world/system.ts), decided before first paint so the settled system never flashes first.
 			if (location.pathname === '/' && document.documentElement.getAttribute('data-motion') === 'on') {
 				var seen = null;
@@ -65,10 +69,10 @@ const { title, description, image, type = 'website', current = null, home = fals
 
 <script>
 	import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
-	import { SECTIONS, SUN } from '../sections';
-	import { applyMotionAttribute } from '../world/motion-pref';
+	import { LAST_BODY_KEY, SECTIONS, SUN } from '../sections';
+	import { applyMotionAttribute, onMotionChange } from '../world/motion-pref';
 	import { mountAmbient } from '../world/ambient-stage';
-	import { LAST_BODY_KEY, mountSystem, type SystemScene } from '../world/system';
+	import type { SystemScene } from '../world/system';
 
 	/*
 	 * Travelling between pages. The client router swaps <html> attributes for the new page's,
@@ -83,6 +87,8 @@ const { title, description, image, type = 'website', current = null, home = fals
 	const isHome = (url: URL) => url.pathname === '/';
 
 	let system: { root: HTMLElement; cleanup: () => void } | null = null;
+	/** The system root this page wants mounted, set before the controller has loaded. */
+	let wanted: HTMLElement | null = null;
 	let travel: Travel | null = null;
 	/** The body the camera flies through: the destination going in, the one being left going out. */
 	let travelBody: string | undefined;
@@ -92,21 +98,33 @@ const { title, description, image, type = 'website', current = null, home = fals
 	let scene: SystemScene | null = null;
 	let onSystemFrame: ((now: number | null) => void) | null = null;
 
-	/** Mount the home system exactly once per visit, and stop it when it leaves the page. */
+	/**
+	 * Mount the home system exactly once per visit, and stop it when it leaves the page. Its controller
+	 * loads only on pages that show it; a navigation while it loads leaves the mount to the newest page.
+	 * A slow load is handled by system.ts itself: past the entrance's deadline the CSS fallback finishes.
+	 */
 	function syncSystem() {
 		const root = document.querySelector<HTMLElement>('[data-system]');
-		if (system?.root === root) return;
+		if (wanted === root) return;
+		wanted = root;
 		system?.cleanup();
+		system = null;
 		scene = null;
-		system = root
-			? {
+		if (!root) return;
+		import('../world/system')
+			.then(({ mountSystem }) => {
+				if (wanted !== root || system) return;
+				system = {
 					root,
 					cleanup: mountSystem(root, (now, latest) => {
 						scene = latest;
 						onSystemFrame?.(now);
 					}),
-				}
-			: null;
+				};
+			})
+			.catch(() => {
+				// The controller failed to load: the no-JavaScript system (and its CSS fallback) stays.
+			});
 	}
 
 	/** The sky's passing visitors: one stage per page, started once the page is in and stopped before it goes. */
@@ -133,9 +151,9 @@ const { title, description, image, type = 'website', current = null, home = fals
 		});
 	}
 
-	/** Section and About pages note where the visitor was, so the system can open with that body in front. */
+	/** Section, About and post pages note where the visitor was (the layout's data-current), so the system can open with that body in front. */
 	function rememberBody() {
-		const id = document.querySelector<HTMLElement>('[data-header-sphere]')?.dataset.headerSphere;
+		const id = document.documentElement.dataset.current;
 		if (!id) return;
 		try {
 			sessionStorage.setItem(LAST_BODY_KEY, id);
@@ -203,6 +221,9 @@ const { title, description, image, type = 'website', current = null, home = fals
 		html.style.setProperty('--travel-to-y', `${toY}px`);
 	});
 
+	// The head script set it before first paint; keep it right as the switch or the system setting changes.
+	applyMotionAttribute();
+	onMotionChange(applyMotionAttribute);
 	syncSystem();
 	rememberBody();
 </script>

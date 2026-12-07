@@ -10,7 +10,7 @@ interface Props {
 
 const { current } = Astro.props;
 
-// Dot diameter in px, scaled from each section's orbit size (0.09 to 0.22).
+// Dot diameter in px, scaled from each section's orbit size (0.06 to 0.13).
 const dotSize = (size: number) => Math.round(12 + size * 40);
 ---
 
@@ -171,8 +171,8 @@ const dotSize = (size: number) => Math.round(12 + size * 40);
 	@media (max-width: 640px) {
 		[data-dock] {
 			top: auto;
-			bottom: 0.5rem;
-			padding-bottom: env(safe-area-inset-bottom);
+			/* Lifted clear of the home indicator; the page's bottom padding (World.astro) adds the same inset. */
+			bottom: calc(0.5rem + env(safe-area-inset-bottom));
 		}
 		.dock-list {
 			gap: 0;

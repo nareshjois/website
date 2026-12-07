@@ -31,7 +31,7 @@ const rings = SECTIONS.map((section) => ({
 }));
 ---
 
-<div data-system class="system" style={`--sun-size:${SUN_SIZE}`}>
+<nav data-system aria-label="Sections" class="system" style={`--sun-size:${SUN_SIZE}`}>
 	<svg
 		class="rings"
 		data-rings
@@ -103,7 +103,7 @@ const rings = SECTIONS.map((section) => ({
 			</a>
 		))
 	}
-</div>
+</nav>
 
 <style>
 	:global(div:has(> main > [data-system])) {
@@ -130,14 +130,20 @@ const rings = SECTIONS.map((section) => ({
 		/* One screen: the system takes what the footer leaves (fallback assumes a one-line footer). */
 		flex: 1 1 0;
 		height: calc(100dvh - 3.5rem);
-		min-height: 18rem;
+		/* Never taller than the room the footer leaves, so short landscape phones do not overlap it. */
+		min-height: min(18rem, calc(100dvh - 3.5rem));
 		user-select: none;
 		-webkit-user-select: none;
 		-webkit-tap-highlight-color: transparent;
 	}
 	.system[data-live] {
-		touch-action: none;
+		/* One finger turns the system; two still zoom the page. */
+		touch-action: pinch-zoom;
 		cursor: grab;
+	}
+	/* Animations off: the system does not turn, so it does not offer to. */
+	:global(html[data-motion='off']) .system[data-live] {
+		cursor: auto;
 	}
 	.system[data-live][data-dragging] {
 		cursor: grabbing;

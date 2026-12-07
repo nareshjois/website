@@ -8,7 +8,7 @@
 	aria-label="Background animations"
 	title="Background animations"
 	data-motion-switch
-	class="inline-flex items-center gap-2 text-sm text-white cursor-pointer"
+	class="inline-flex items-center gap-2 text-sm text-white cursor-pointer disabled:cursor-default disabled:opacity-60"
 >
 	<span class="relative inline-block h-5 w-9 rounded-full bg-white/20 transition-colors" data-track>
 		<span class="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform" data-thumb></span>
@@ -17,12 +17,22 @@
 </button>
 
 <script>
-	import { getAnimationsOff, onMotionChange, setAnimationsOff } from '../../world/motion-pref';
+	import { getAnimationsOff, onMotionChange, prefersReducedMotion, setAnimationsOff } from '../../world/motion-pref';
+
+	const LABEL = 'Background animations';
+	const REDUCED_NOTE = 'Off because your system settings reduce motion';
 
 	// The client router replaces the switch on every page, so listen on the document once.
 	function sync() {
-		const on = String(!getAnimationsOff());
-		document.querySelectorAll('[data-motion-switch]').forEach((button) => button.setAttribute('aria-checked', on));
+		const reduced = prefersReducedMotion();
+		const on = String(!reduced && !getAnimationsOff());
+		document.querySelectorAll<HTMLButtonElement>('[data-motion-switch]').forEach((button) => {
+			button.setAttribute('aria-checked', on);
+			button.disabled = reduced;
+			button.title = reduced ? `${LABEL}: ${REDUCED_NOTE.toLowerCase()}` : LABEL;
+			if (reduced) button.setAttribute('aria-description', REDUCED_NOTE);
+			else button.removeAttribute('aria-description');
+		});
 	}
 	document.addEventListener('click', (event) => {
 		if ((event.target as Element).closest('[data-motion-switch]')) setAnimationsOff(!getAnimationsOff());
@@ -33,7 +43,8 @@
 </script>
 
 <style>
-	[data-motion-switch][aria-checked='true'] [data-thumb] {
+	/* From <html data-motion>, which the head script sets before first paint, so the thumb never starts in the wrong place. */
+	:global(html[data-motion='on']) [data-thumb] {
 		transform: translateX(16px);
 	}
 </style>

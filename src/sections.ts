@@ -21,14 +21,14 @@ export const SECTIONS: readonly Section[] = [
 
 export const SUN = { id: 'about', name: 'About', path: '/about' } as const;
 
+/**
+ * sessionStorage: id of the last section or About page visited; the home system opens with that body in front.
+ * Here rather than in src/world/system.ts so pages that never show the system need not load it.
+ */
+export const LAST_BODY_KEY = 'world:last-body';
+
 /** Sun diameter as a fraction of the largest orbit radius. */
 export const SUN_SIZE = 0.26;
-
-export function getSection(id: SectionId): Section {
-	const section = SECTIONS.find((s) => s.id === id);
-	if (!section) throw new Error(`Unknown section: ${id}`);
-	return section;
-}
 
 const MOVIES = ['movies', 'tv', 'videogame'];
 const CODE = ['.net', 'sql', 'js', 'devops', 'development', 'mdx'];

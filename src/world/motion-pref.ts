@@ -3,7 +3,8 @@ export const EVENT_NAME = 'animations-off-change';
 
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';
 
-function prefersReducedMotion(): boolean {
+/** True while the system setting asks for reduced motion; the switch cannot turn animations on then. */
+export function prefersReducedMotion(): boolean {
 	try {
 		return typeof window !== 'undefined' && !!window.matchMedia?.(REDUCED_QUERY).matches;
 	} catch {
@@ -11,17 +12,22 @@ function prefersReducedMotion(): boolean {
 	}
 }
 
-/** The switch's last setting, for when storage is unavailable (private mode): it lasts as long as the page. */
+/**
+ * The switch's last setting on this page. It wins over storage, so the switch still works when
+ * storage cannot be written (private mode, quota): it then lasts as long as the page.
+ */
 let remembered: boolean | null = null;
 
 export function getAnimationsOff(): boolean {
 	if (typeof window === 'undefined') return false;
+	if (remembered !== null) return remembered;
 	try {
 		return window.localStorage.getItem(STORAGE_KEY) === 'true';
 	} catch {
-		return remembered ?? false;
+		return false;
 	}
 }
+
 
 export function applyMotionAttribute(): void {
 	if (typeof document === 'undefined') return;

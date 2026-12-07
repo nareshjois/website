@@ -1,11 +1,8 @@
 import { animate, cubicBezier } from 'motion';
 import { LIGHT_ANGLE } from './shade';
-import { SECTIONS, SUN, SUN_SIZE } from '../sections';
+import { LAST_BODY_KEY, SECTIONS, SUN, SUN_SIZE } from '../sections';
 import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, rotToFront, stepInertia, type View, Z_SPAN, Z_SUN } from './orbit';
 import { motionAllowed, onMotionChange } from './motion-pref';
-
-/** sessionStorage: id of the last section or About page visited; the system opens with that body in front. */
-export const LAST_BODY_KEY = 'world:last-body';
 
 /**
  * sessionStorage: set once the visitor has seen the system this session, so the entrance plays
