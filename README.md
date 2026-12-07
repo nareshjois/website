@@ -15,10 +15,15 @@ Personal website and blog for Naresh Jois.
 ```
 ├── public/           # Static assets
 ├── src/
-│   ├── components/   # Astro and React components
+│   ├── components/
+│   │   ├── world/    # The solar system: home system, dock, sky, passing visitors, motion switch
+│   │   │   └── art/  # Inline SVG artwork: the sun, planets and the logo's satellites
+│   │   └── ui/       # Shared React components
 │   ├── content/      # Blog posts (MDX/Markdown)
-│   ├── layouts/      # Page layouts
-│   ├── pages/        # Route pages
+│   ├── layouts/      # Page layouts (World.astro is the shared layout and page travel)
+│   ├── pages/        # Route pages (home, section pages, About, posts)
+│   ├── world/        # Client scripts: orbit maths, home system, entrance, visitors, motion preference
+│   ├── sections.ts   # The six sections (planets): names, paths, orbits, and which posts go where
 │   └── consts.ts     # Site configuration
 ├── astro.config.mjs
 └── package.json
