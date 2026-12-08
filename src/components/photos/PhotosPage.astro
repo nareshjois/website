@@ -1,0 +1,375 @@
+---
+import Cover from '../posts/Cover.astro';
+import Landing from '../posts/Landing.astro';
+import PhotoWall from './PhotoWall.astro';
+import { PHOTOS, PLACES, placePath, type Place } from '../../photos/data';
+import { smallestAvif, jpegUrl } from '../../photos/urls';
+import { SECTIONS } from '../../sections';
+import type { PinPlace } from '../../photos/globe';
+
+/**
+ * The Photos page: the section's header, a globe with a pin for each place (src/photos/globe.ts),
+ * the places as chips, and the wall of every photo underneath (PhotoWall.astro). Choosing a pin
+ * or a chip filters the wall in place (src/photos/wall.ts); the filter is kept in the URL.
+ * With `place` it is that place's own page (/photos/place/<slug>/): the same page, already
+ * filtered, which is what the chips link to and what works without JavaScript.
+ */
+interface Props {
+	place?: Place;
+}
+
+const { place } = Astro.props;
+const section = SECTIONS.find((s) => s.id === 'photos')!;
+const count = (n: number) => `${n} ${n === 1 ? 'photo' : 'photos'}`;
+
+const pins: PinPlace[] = PLACES.filter((p) => p.lat !== undefined && p.lon !== undefined).map((p) => {
+	const newest = p.photos[0];
+	return {
+		slug: p.slug,
+		name: p.name,
+		lat: p.lat!,
+		lon: p.lon!,
+		count: p.photos.length,
+		date: newest.date,
+		avif: smallestAvif(newest),
+		jpeg: jpegUrl(newest),
+	};
+});
+---
+
+<div class="list-page photos-page" data-photos-page data-place={place?.slug} data-total={PHOTOS.length}>
+	<Landing title={section.name} blurb={section.blurb} count={PHOTOS.length} section={section} unit="photo" />
+	{
+		PHOTOS.length === 0 ? (
+			<div class="list-empty">
+				<Cover id="empty-photos" palette={section.palette} width={720} class="list-empty-art" />
+				<div class="list-empty-text">
+					<h2>No photos have landed yet</h2>
+					<p>The camera roll is still in orbit. Once the first pictures come down, this is where they will be, pinned to the places they were taken.</p>
+					<a href="/">Back to the solar system</a>
+				</div>
+			</div>
+		) : (
+			<>
+				<section class="places" aria-labelledby="places-title">
+					<h2 id="places-title" class="sr-only">
+						Places
+					</h2>
+					{pins.length > 0 && (
+						<div class="globe" data-globe>
+							<span class="globe-halo" aria-hidden="true">
+								<span />
+								<span />
+							</span>
+							<div
+								class="globe-stage"
+								data-globe-stage
+								role="group"
+								tabindex="0"
+								aria-label="Globe of the places these photos were taken. Arrow keys turn it; its pins are buttons."
+							>
+								<canvas data-globe-canvas aria-hidden="true" />
+								<div class="globe-pins" data-globe-pins />
+							</div>
+						</div>
+					)}
+					<p class="photos-status" data-photos-status aria-live="polite">
+						{place ? (
+							<>
+								<span data-status-text>{`${count(place.photos.length)} from ${place.label}`}</span>
+								<span aria-hidden="true"> · </span>
+								<a href="/photos/" data-status-clear>
+									show all
+								</a>
+							</>
+						) : (
+							<span data-status-text>{`All ${count(PHOTOS.length)}`}</span>
+						)}
+					</p>
+					{PLACES.length > 0 && (
+						<ul class="place-chips" role="list">
+							{PLACES.map((p) => (
+								<li>
+									<a
+										href={placePath(p.slug)}
+										class="chip"
+										data-place-chip={p.slug}
+										data-label={p.label}
+										aria-current={place?.slug === p.slug ? 'page' : undefined}
+									>
+										<span>{p.label}</span>
+										<span class="chip-count">
+											<span aria-hidden="true">· </span>
+											{p.photos.length}
+											<span class="sr-only">{p.photos.length === 1 ? ' photo' : ' photos'}</span>
+										</span>
+									</a>
+								</li>
+							))}
+						</ul>
+					)}
+				</section>
+				<script type="application/json" data-globe-places set:html={JSON.stringify(pins).replace(/</g, '\\u003c')} />
+				<PhotoWall photos={PHOTOS} place={place?.slug} />
+			</>
+		)
+	}
+</div>
+<noscript>
+	<style>
+		[data-globe] {
+			display: none !important;
+		}
+	</style>
+</noscript>
+
+<script>
+	import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
+	import { mountWall, type WallHandle } from '../../photos/wall';
+
+	/* One wall per page: mounted when a Photos page is in, unmounted before the next one swaps in. */
+	let wall: { root: HTMLElement; handle: WallHandle } | null = null;
+	/**
+	 * Back or forward between two choices on /photos/ (entries the wall pushed itself): the client
+	 * router would fetch and swap the same page, restarting the globe. Instead its load and swap
+	 * are skipped and the wall takes the choice from the URL; the router still restores the scroll.
+	 */
+	let inPlace = false;
+
+	function start() {
+		if (inPlace && wall && document.contains(wall.root)) {
+			inPlace = false;
+			return;
+		}
+		inPlace = false;
+		wall?.handle.destroy();
+		wall = null;
+		const root = document.querySelector<HTMLElement>('[data-photos-page]');
+		if (root && root.querySelector('[data-photo-wall]')) wall = { root, handle: mountWall(root) };
+	}
+	document.addEventListener('astro:page-load', start);
+	document.addEventListener('astro:before-preparation', (event) => {
+		const prep = event as TransitionBeforePreparationEvent;
+		inPlace =
+			!!wall &&
+			!wall.root.dataset.place &&
+			document.contains(wall.root) &&
+			prep.navigationType === 'traverse' &&
+			/^\/photos\/?$/.test(prep.from.pathname) &&
+			/^\/photos\/?$/.test(prep.to.pathname);
+		if (inPlace) {
+			prep.loader = async () => {
+				prep.newDocument = document;
+			};
+			prep.signal.addEventListener('abort', () => (inPlace = false), { once: true });
+		}
+	});
+	document.addEventListener('astro:before-swap', (event) => {
+		if (inPlace && wall) {
+			const handle = wall.handle;
+			(event as TransitionBeforeSwapEvent).swap = () => handle.sync();
+			return;
+		}
+		wall?.handle.destroy();
+		wall = null;
+	});
+</script>
+
+<style>
+	.places {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.875rem;
+		margin: -0.5rem 0 2.5rem;
+	}
+	.globe {
+		position: relative;
+		display: grid;
+		place-items: center;
+		width: min(30rem, 100%);
+		aspect-ratio: 1;
+	}
+	/* Flat rings of the sky's light round the globe, as round the section's planet in the header. */
+	.globe-halo,
+	.globe-halo span {
+		position: absolute;
+		border-radius: 50%;
+		pointer-events: none;
+	}
+	.globe-halo {
+		inset: 0;
+	}
+	.globe-halo span:nth-child(1) {
+		inset: 0;
+		background: color-mix(in srgb, var(--sec-base) 12%, transparent);
+	}
+	.globe-halo span:nth-child(2) {
+		inset: 5%;
+		background: color-mix(in srgb, var(--sec-base) 16%, transparent);
+	}
+	.globe-stage {
+		position: absolute;
+		inset: 9%;
+		border-radius: 50%;
+		/* The ocean, until the globe is drawn (and under its edge after). */
+		background: #2a7cc7;
+		touch-action: pan-y pinch-zoom;
+		cursor: grab;
+		outline: none;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.globe-stage[data-dragging] {
+		cursor: grabbing;
+	}
+	.globe-stage:focus-visible {
+		box-shadow:
+			0 0 0 3px var(--sec-panel),
+			0 0 0 6px var(--sec-accent);
+	}
+	.globe-stage canvas {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		border-radius: 50%;
+	}
+	.globe-pins {
+		position: absolute;
+		inset: 0;
+	}
+	/* A pin (made by src/photos/globe.ts): a round preview of the newest photo from there, ringed in white, with a count. */
+	.globe-pins :global(.globe-pin) {
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: var(--pin, 46px);
+		height: var(--pin, 46px);
+		padding: 0;
+		border: 3px solid #fff;
+		border-radius: 50%;
+		background: var(--sec-deep);
+		box-shadow: 0 3px 0 0 rgb(4 2 24 / 0.45);
+		cursor: pointer;
+		will-change: transform;
+	}
+	.globe-pins :global(.globe-pin[hidden]) {
+		display: none;
+	}
+	.globe-pins :global(.globe-pin picture),
+	.globe-pins :global(.globe-pin img) {
+		display: block;
+		width: 100%;
+		height: 100%;
+		border-radius: 50%;
+		object-fit: cover;
+		pointer-events: none;
+	}
+	.globe-pins :global(.globe-pin:hover) {
+		z-index: 2;
+		border-color: var(--sec-accent);
+	}
+	.globe-pins :global(.globe-pin.is-selected) {
+		z-index: 1;
+		border-color: var(--sec-accent);
+		box-shadow:
+			0 0 0 3px var(--sec-deep),
+			0 3px 0 3px rgb(4 2 24 / 0.45);
+	}
+	.globe-pins :global(.globe-pin:focus-visible) {
+		z-index: 3;
+		outline: 3px solid var(--sec-pop);
+		outline-offset: 2px;
+	}
+	.globe-pins :global(.globe-pin-count) {
+		position: absolute;
+		top: -0.5rem;
+		right: -0.625rem;
+		display: grid;
+		place-items: center;
+		min-width: 1.375rem;
+		height: 1.375rem;
+		padding: 0 0.3rem;
+		border: 2px solid #fff;
+		border-radius: 9999px;
+		background: var(--sec-deep);
+		color: #fff;
+		font-size: 0.6875rem;
+		font-weight: 700;
+		line-height: 1;
+	}
+	.globe-pins :global(.globe-pin.is-selected .globe-pin-count) {
+		background: var(--sec-accent);
+		border-color: var(--sec-accent);
+		color: var(--sec-deep);
+	}
+
+	.photos-status {
+		color: rgb(255 255 255 / 0.8);
+		font-size: 0.9375rem;
+		text-align: center;
+	}
+	.photos-status :is(a, button) {
+		color: var(--sec-accent);
+		font: inherit;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		cursor: pointer;
+	}
+	.place-chips {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.5rem;
+		max-width: 48rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.3rem;
+		padding: 0.3rem 0.875rem;
+		border-radius: 9999px;
+		background: var(--sec-panel);
+		color: #fff;
+		font-size: 0.875rem;
+		box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.1);
+		transition:
+			transform 0.18s ease,
+			background-color 0.18s ease;
+	}
+	.chip-count {
+		color: var(--sec-accent);
+		font-weight: 700;
+	}
+	.chip:hover {
+		transform: translateY(-2px);
+		box-shadow: inset 0 0 0 1.5px var(--sec-accent);
+	}
+	.chip[aria-current] {
+		background: var(--sec-accent);
+		color: var(--sec-deep);
+		font-weight: 700;
+		box-shadow: 0 3px 0 0 var(--sec-base);
+	}
+	.chip[aria-current] .chip-count {
+		color: var(--sec-deep);
+	}
+	:global(html[data-motion='off']) .chip {
+		transition: none;
+	}
+	@media (max-width: 639px) {
+		.places {
+			margin: -0.75rem 0 2rem;
+			gap: 0.75rem;
+		}
+		.chip {
+			font-size: 0.8125rem;
+			padding: 0.25rem 0.75rem;
+		}
+	}
+</style>

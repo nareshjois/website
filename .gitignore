@@ -23,3 +23,6 @@ pnpm-debug.log*
 # jetbrains setting folder
 .idea/
 .DS_Store
+# photo originals (bun run photos:sync) and its local variants
+/photos/
+/.photos-cache/

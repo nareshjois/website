@@ -14,10 +14,12 @@ interface Props {
 	blurb: string;
 	count: number;
 	section?: Section;
+	/** What is counted: "post" unless given. */
+	unit?: string;
 }
 
-const { title, blurb, count, section } = Astro.props;
-const countText = count === 0 ? 'Nothing here yet' : `${count} ${count === 1 ? 'post' : 'posts'}`;
+const { title, blurb, count, section, unit = 'post' } = Astro.props;
+const countText = count === 0 ? 'Nothing here yet' : `${count} ${count === 1 ? unit : `${unit}s`}`;
 ---
 
 <header class:list={['landing', { plain: !section }]}>

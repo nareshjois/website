@@ -70,6 +70,9 @@ const LABEL_DROP = 6.4;
 const LABEL_SPARE = 6;
 /** Smallest moon drawn, px across (SolarSystem.astro). */
 const MOON_MIN = 8;
+/** The Latest panel (Latest.astro) rises this far (px) into place over the entrance's last LATEST_IN seconds. */
+const LATEST_RISE = 8;
+const LATEST_IN = 0.6;
 /** Smallest linked belt rock drawn, px across (SolarSystem.astro). */
 const ROCK_MIN = 9;
 
@@ -386,6 +389,11 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 
 	let hovered: Body | null = null;
 	let focused: Body | null = null;
+	/** Lit from the Latest panel (Latest.astro): a looked-at row's planet, and its moon (or belt rock) if one links to the post. */
+	let lit: Body[] = [];
+	const isLit = (b: Body) => lit.includes(b);
+	/** Grown as when looked at: hovered, focused, or lit from the panel (lit bodies only while things may move). */
+	const grows = (b: Body) => b === hovered || b === focused || (motion && isLit(b));
 
 	let motion = motionAllowed();
 	// Only a visit with motion on counts as having seen the entrance: with it off, it still plays on a later visit.
@@ -518,7 +526,9 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 					o *= shown.opacity;
 				}
 				// A linked rock looked at comes to the top so its name (its post's title) can be read.
-				if (b.kind === 'rock' && (b === hovered || b === focused)) z = Z_SUN + Z_SPAN + 1;
+				if (b.kind === 'rock' && (b === hovered || b === focused || isLit(b))) z = Z_SUN + Z_SPAN + 1;
+				// Lit from the Latest panel, a planet comes out from behind the sun (its moon above it).
+				else if (b.kind === 'planet' && isLit(b)) z = Z_SUN + Z_SPAN;
 				else if (b.kind === 'rock') z = rockOverPads(b, x, y, k * b.hover * p.scale * (entrance ? F.pop(entrance.time, entrance.at.get(b) ?? 0).scale : 1), z);
 			} else if (b.moon) {
 				// Round its planet as the planet is drawn this frame, and at its depth; fading in after the entrance.
@@ -540,7 +550,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 					}
 				}
 				// Looked at, it comes to the top so its name (its post's title) can be read.
-				z = b === hovered || b === focused ? Z_SUN + Z_SPAN + 1 : moonZ(of.z, m.front);
+				z = b === hovered || b === focused || isLit(b) ? Z_SUN + Z_SPAN + 1 : moonZ(of.z, m.front);
 				o = of.fOpacity * clamp01(out / 0.3);
 			} else if (entrance) {
 				// The sun ignites: it swells past its size and settles.
@@ -785,6 +795,11 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			b.el.inert = true;
 		}
 		for (const ring of rings) ring?.setAttribute('pathLength', '1');
+		// The Latest panel waits for the end of the build-up.
+		if (latest) {
+			latest.style.opacity = '0';
+			latest.inert = true;
+		}
 		const length = F.formationLength(ringed.length, beltLayers.length, root.querySelectorAll('[data-rock]').length);
 		let end = length;
 		for (const when of at.values()) end = Math.max(end, when + F.POP_FOR);
@@ -847,6 +862,16 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		for (let i = 0; i < beltLayers.length; i++) {
 			beltLayers[i].style.opacity = String(round2(F.easeOutCubic(beltShown(i))));
 		}
+		// The Latest panel rises into place as the build-up ends.
+		if (latest) {
+			const u = F.easeOutCubic(F.progress(time, e.length - LATEST_IN, LATEST_IN));
+			const o = String(round2(u));
+			if (latest.style.opacity !== o) {
+				latest.style.opacity = o;
+				latest.style.transform = `translateY(${round2(LATEST_RISE * (1 - u))}px)`;
+			}
+			if (latest.inert && u > 0.5) latest.inert = false;
+		}
 		// A body can be pressed once it is there to see.
 		for (const b of e.hidden) {
 			if (time >= (e.at.get(b) ?? 0) + F.POP_FOR * 0.25 && (b.kind !== 'moon' || time >= (e.at.get(b.moon!.of) ?? 0) + F.MOON_DELAY)) {
@@ -872,6 +897,11 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			ring.style.removeProperty('stroke-dashoffset');
 		}
 		for (const layer of beltLayers) layer.style.removeProperty('opacity');
+		if (latest) {
+			latest.style.removeProperty('opacity');
+			latest.style.removeProperty('transform');
+			latest.inert = false;
+		}
 		for (const b of bodies) {
 			b.el.style.removeProperty('pointer-events');
 			b.el.inert = false;
@@ -903,12 +933,12 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 
 	// ---- Frame loop ----
 	function active(): boolean {
-		return hovered !== null || focused !== null;
+		return hovered !== null || focused !== null || lit.length > 0;
 	}
 
 	function hoverSettled(): boolean {
 		for (const b of bodies) {
-			const target = b === hovered || b === focused ? HOVER_SCALE : 1;
+			const target = grows(b) ? HOVER_SCALE : 1;
 			if (b.hover !== target) return false;
 		}
 		return true;
@@ -949,7 +979,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		}
 
 		for (const b of bodies) {
-			const target = b === hovered || b === focused ? HOVER_SCALE : 1;
+			const target = grows(b) ? HOVER_SCALE : 1;
 			const next = approach(b.hover, target, EASE_HOVER, dt);
 			b.hover = Math.abs(target - next) < 1e-3 ? target : next;
 		}
@@ -1065,6 +1095,75 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		},
 		on,
 	);
+
+	// ---- The Latest panel (Latest.astro) ----
+	// A row hovered or keyboard-focused lights its post's planet and moon (or belt rock): the ring is
+	// CSS (SolarSystem.astro, [data-lit]); the growing and slowing are this loop's, as for a hovered body.
+	const latest = document.querySelector<HTMLElement>('[data-latest]');
+	let latestHover: HTMLElement | null = null;
+	let latestFocus: HTMLElement | null = null;
+	function lightRow() {
+		const row = latestHover ?? latestFocus;
+		const next: Body[] = [];
+		if (row) {
+			const href = row.getAttribute('href');
+			for (const b of bodies) {
+				const own = b.kind === 'planet' ? b.el.dataset.body === row.dataset.section : (b.kind === 'moon' || b.kind === 'rock') && b.el.getAttribute('href') === href;
+				if (own) next.push(b);
+			}
+		}
+		if (next.length === lit.length && next.every(isLit)) return;
+		for (const b of lit) {
+			b.el.removeAttribute('data-lit');
+			b.el.style.removeProperty('--lit');
+		}
+		for (const b of next) {
+			b.el.setAttribute('data-lit', '');
+			if (row?.dataset.color) b.el.style.setProperty('--lit', row.dataset.color);
+		}
+		lit = next;
+		schedule();
+	}
+	const rowOf = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>('[data-latest-post]') : null);
+	if (latest) {
+		save(latest, 'style');
+		latest.addEventListener(
+			'pointerover',
+			(e) => {
+				if (e.pointerType === 'touch') return;
+				latestHover = rowOf(e.target);
+				lightRow();
+			},
+			on,
+		);
+		latest.addEventListener(
+			'pointerout',
+			(e) => {
+				if (e.pointerType === 'touch' || !latestHover || latestHover.contains(e.relatedTarget as Node | null)) return;
+				latestHover = null;
+				lightRow();
+			},
+			on,
+		);
+		latest.addEventListener(
+			'focusin',
+			(e) => {
+				// Only keyboard focus, as for the system's own bodies.
+				const row = rowOf(e.target);
+				latestFocus = row?.matches(':focus-visible') ? row : null;
+				lightRow();
+			},
+			on,
+		);
+		latest.addEventListener(
+			'focusout',
+			() => {
+				latestFocus = null;
+				lightRow();
+			},
+			on,
+		);
+	}
 
 	// ---- Parallax ----
 	window.addEventListener(
@@ -1230,6 +1329,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			entrance.flare?.remove();
 			// `inert` is a property, not a saved attribute: clear it on any body still hidden.
 			for (const b of bodies) b.el.inert = false;
+			if (latest) latest.inert = false;
 		}
 		entrance = null;
 		clearTimeout(entranceGuard);
@@ -1247,6 +1347,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		}
 		root.removeAttribute('data-live');
 		root.removeAttribute('data-dragging');
+		for (const b of lit) b.el.removeAttribute('data-lit');
+		lit = [];
 		for (let i = saved.length - 1; i >= 0; i--) {
 			const [el, attr, value] = saved[i];
 			if (value === null) el.removeAttribute(attr);

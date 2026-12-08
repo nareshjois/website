@@ -1,0 +1,26 @@
+---
+import PhotosPage from '../../../components/photos/PhotosPage.astro';
+import { SITE_TITLE } from '../../../consts';
+import World from '../../../layouts/World.astro';
+import { PLACES, type Place } from '../../../photos/data';
+import { paletteStyle, SECTIONS } from '../../../sections';
+
+/** One place's photos: the Photos page, already filtered. The place chips link here, so they work without JavaScript. */
+export function getStaticPaths() {
+	return PLACES.map((place) => ({ params: { place: place.slug }, props: { place } }));
+}
+
+const { place } = Astro.props as { place: Place };
+const section = SECTIONS.find((s) => s.id === 'photos')!;
+const n = place.photos.length;
+---
+
+<World
+	title={`${place.label} : ${section.name} : ${SITE_TITLE}`}
+	description={`${n} ${n === 1 ? 'photo' : 'photos'} from ${place.label}`}
+	current={section.id}
+>
+	<div style={paletteStyle(section.palette)}>
+		<PhotosPage place={place} />
+	</div>
+</World>

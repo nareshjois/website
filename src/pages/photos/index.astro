@@ -1,0 +1,14 @@
+---
+import PhotosPage from '../../components/photos/PhotosPage.astro';
+import { SITE_TITLE } from '../../consts';
+import World from '../../layouts/World.astro';
+import { paletteStyle, SECTIONS } from '../../sections';
+
+const section = SECTIONS.find((s) => s.id === 'photos')!;
+---
+
+<World title={`${section.name} : ${SITE_TITLE}`} description={section.blurb} current={section.id}>
+	<div style={paletteStyle(section.palette)}>
+		<PhotosPage />
+	</div>
+</World>
