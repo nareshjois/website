@@ -1,7 +1,22 @@
 import { animate, cubicBezier } from 'motion';
 import { LIGHT_ANGLE } from './shade';
 import { LAST_BODY_KEY, SECTIONS, SUN, SUN_SIZE } from '../sections';
-import { angleAt, clampDt, clampTilt, isClick, layoutFor, project, rotToFront, stepInertia, type View, Z_SPAN, Z_SUN } from './orbit';
+import {
+	clampDt,
+	clampTilt,
+	isClick,
+	layoutFor,
+	type Orbit,
+	orbitAt,
+	type OrbitPoint,
+	project,
+	ringFor,
+	rotToFront,
+	stepInertia,
+	type View,
+	Z_SPAN,
+	Z_SUN,
+} from './orbit';
 import { motionAllowed, onMotionChange } from './motion-pref';
 
 /**
@@ -76,6 +91,10 @@ const MAX_VELOCITY = 0.1;
 const RELEASE_HOLD_MS = 90;
 /** Labels keep this far inside the system's edges, px. */
 const LABEL_PAD = 6;
+/** A name's height and its gap below the planet, px; and how far apart two names must be before a hidden one shows again. */
+const LABEL_H = 14;
+const LABEL_DROP = 6.4;
+const LABEL_SPARE = 6;
 
 /* Easing rates, per second: higher is snappier. */
 const EASE_SLOW_DOWN = 3.2;
@@ -121,6 +140,18 @@ export interface SystemScene {
 	bodies: { x: number; y: number; r: number }[];
 }
 
+interface Box {
+	x0: number;
+	x1: number;
+	y0: number;
+	y1: number;
+}
+
+/** Do the boxes overlap, or come within `spare` px? */
+function overlaps(m: Box, n: Box, spare: number): boolean {
+	return m.x0 - spare < n.x1 && n.x0 - spare < m.x1 && m.y0 - spare < n.y1 && n.y0 - spare < m.y1;
+}
+
 interface Body {
 	el: HTMLElement;
 	/** This body in the scene, updated by render. */
@@ -129,14 +160,16 @@ interface Body {
 	text: HTMLElement | null;
 	/** Planet shading, turned so the lit side faces the sun. */
 	shades: SVGElement[];
-	sun: boolean;
-	radius: number;
-	speed: number;
-	phase: number;
+	/** Null for the sun. */
+	orbit: Orbit | null;
 	size: number;
 	/** Base diameter in px at the default layout. */
 	d0: number;
 	labelHalf: number;
+	/** This frame's name and disc boxes, px in the system, for keeping names clear; and whether the name is hidden. */
+	name: Box;
+	disc: Box;
+	nameHidden: boolean;
 	hover: number;
 	// Last written values, so styles are only touched when they change.
 	tx: number;
@@ -159,6 +192,8 @@ interface Sat {
 	a0: number;
 	r0: number;
 	size: number;
+	/** Its planet's place when the loop starts (before the loop's rotation): direction and distance from the sun. */
+	to: OrbitPoint;
 	/** Radians turned on the way out. */
 	sweep: number;
 	start: number;
@@ -203,13 +238,13 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			label,
 			text: label?.firstElementChild instanceof HTMLElement ? label.firstElementChild : null,
 			shades: Array.from(el.querySelectorAll<SVGElement>('[data-shade]')),
-			sun: !section,
-			radius: section?.orbit.radius ?? 0,
-			speed: section?.orbit.speed ?? 0,
-			phase: section?.orbit.phase ?? 0,
+			orbit: section?.orbit ?? null,
 			size: section?.orbit.size ?? SUN_SIZE,
 			d0: 0,
 			labelHalf: 0,
+			name: { x0: 0, x1: 0, y0: 0, y1: 0 },
+			disc: { x0: 0, x1: 0, y0: 0, y1: 0 },
+			nameHidden: false,
 			hover: 1,
 			tx: NaN,
 			ty: NaN,
@@ -227,6 +262,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	for (const b of bodies) {
 		save(b.el, 'style');
 		if (b.label) save(b.label, 'style');
+		if (b.text) save(b.text, 'style');
 		for (const shade of b.shades) save(shade, 'style');
 	}
 	for (const svg of svgs) {
@@ -235,14 +271,14 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	}
 	for (const ring of rings) {
 		if (!ring) continue;
-		for (const attr of ['cx', 'cy', 'rx', 'ry']) save(ring, attr);
+		for (const attr of ['rx', 'ry', 'transform']) save(ring, attr);
 	}
 	if (clip) for (const attr of ['y', 'width', 'height']) save(clip, attr);
 	save(root, 'style');
 	const satEls = Array.from(root.querySelectorAll<HTMLElement>('[data-sat]'));
 	for (const el of satEls) save(el, 'style');
 	const scene: SystemScene = {
-		sun: bodies.find((b) => b.sun)?.at ?? { x: 0, y: 0 },
+		sun: bodies.find((b) => !b.orbit)?.at ?? { x: 0, y: 0 },
 		bodies: bodies.map((b) => b.at),
 	};
 	// The system's place in the viewport, for the scene: measured with the layout, not per frame.
@@ -270,6 +306,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	let userTilted = false;
 	let ringTilt = NaN;
 	let ringR = NaN;
+	let ringRot = NaN;
 	let ox = 0;
 	let oy = 0;
 	let svgOx = NaN;
@@ -280,8 +317,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	let t = 0;
 	let rot = 0;
 	const lastId = takeLastBody();
-	const front = bodies.find((b) => !b.sun && b.el.dataset.body === lastId);
-	if (front) rot = rotToFront(front.phase, front.speed, t);
+	const front = bodies.find((b) => b.orbit && b.el.dataset.body === lastId);
+	if (front?.orbit) rot = rotToFront(front.orbit, t);
 	let rotTarget = 0;
 	let velocity = 0;
 	let inertiaAcc = 0;
@@ -338,10 +375,6 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			for (const sat of entrance.sats) sat.el.style.setProperty('--d', `${round2(sat.size * SUN_SIZE * R0)}px`);
 		}
 		for (const svg of svgs) svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-		for (const ring of rings) {
-			ring?.setAttribute('cx', String(round2(baseCx)));
-			ring?.setAttribute('cy', String(round2(baseCy)));
-		}
 		if (clip) {
 			clip.setAttribute('y', String(round2(baseCy)));
 			clip.setAttribute('width', String(width));
@@ -360,6 +393,12 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	}
 
 	// ---- Rendering: transform and opacity only, written when they change ----
+	/** Where a planet on this orbit is drawn now. */
+	function place(orbit: Orbit) {
+		const at = orbitAt(orbit, t, rot);
+		return project(at.angle, at.r, view);
+	}
+
 	function render() {
 		if (!width || !height) return;
 		// During the entrance the plane tips from face-on (1) to `tilt`, at the default size.
@@ -377,10 +416,10 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			let s = k * b.hover;
 			let z = Z_SUN;
 			let o = 1;
-			if (!b.sun) {
+			if (b.orbit) {
 				const sat = entrance?.byBody.get(b);
 				const flight = sat ? fly(sat) : null;
-				const p = flight ?? project(angleAt(b.phase, b.speed, t, rot), b.radius, view);
+				const p = flight ?? place(b.orbit);
 				x = p.x;
 				y = p.y;
 				s *= p.scale;
@@ -417,6 +456,11 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				b.el.style.opacity = String(op);
 				b.o = op;
 			}
+			const drawn = (b.d0 * sc) / 2;
+			b.disc.x0 = x - drawn;
+			b.disc.x1 = x + drawn;
+			b.disc.y0 = y - drawn;
+			b.disc.y1 = y + drawn;
 			if (b.label && entrance) {
 				const sat = entrance.byBody.get(b);
 				const at = sat ? sat.start + sat.duration - ENTRANCE_LABEL_LEAD : ENTRANCE_RINGS_AT;
@@ -432,17 +476,29 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 					b.ls = sc;
 					b.lx = lx;
 				}
+				const cx = x + lx;
+				const top = b.disc.y1 + LABEL_DROP;
+				b.name.x0 = cx - b.labelHalf;
+				b.name.x1 = cx + b.labelHalf;
+				b.name.y0 = top;
+				b.name.y1 = top + LABEL_H;
 			}
 		}
+		separateNames();
 
-		if (eTilt !== ringTilt || R !== ringR) {
+		// The rings turn with the system, round the sun's resting place: the SVGs carry the parallax.
+		const ringTurn = entrance ? entrance.rot : rot;
+		if (eTilt !== ringTilt || R !== ringR || ringTurn !== ringRot) {
+			const ringView = { cx: baseCx, cy: baseCy, tilt: eTilt, R };
 			for (let i = 0; i < rings.length; i++) {
-				const r = SECTIONS[i].orbit.radius * R;
-				rings[i]?.setAttribute('rx', String(round2(r)));
-				rings[i]?.setAttribute('ry', String(round2(r * eTilt)));
+				const ring = ringFor(SECTIONS[i].orbit, ringView, ringTurn);
+				rings[i]?.setAttribute('rx', String(ring.rx));
+				rings[i]?.setAttribute('ry', String(ring.ry));
+				rings[i]?.setAttribute('transform', ring.transform);
 			}
 			ringTilt = eTilt;
 			ringR = R;
+			ringRot = ringTurn;
 		}
 
 		if (entrance) {
@@ -464,6 +520,34 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			svgOy = sy;
 		}
 	}
+
+	/**
+	 * A name that a nearer planet or its name would cover fades out (CSS) until it is clear again,
+	 * unless its planet is hovered or focused. Only the names' opacity changes.
+	 */
+	function separateNames() {
+		if (entrance) return;
+		const lookedAt = (b: Body) => b === hovered || b === focused;
+		for (let i = 0; i < bodies.length; i++) {
+			const b = bodies[i];
+			if (!b.text) continue;
+			const spare = b.nameHidden ? LABEL_SPARE : 0;
+			let hide = false;
+			if (!lookedAt(b)) {
+				for (let j = 0; j < bodies.length && !hide; j++) {
+					const o = bodies[j];
+					// Only what is drawn over this name: nearer (on a tie, later in the page), or looked at.
+					if (o === b || (!lookedAt(o) && (o.z < b.z || (o.z === b.z && j < i)))) continue;
+					hide = overlaps(b.name, o.disc, spare) || (!!o.text && !o.nameHidden && overlaps(b.name, o.name, spare));
+				}
+			}
+			if (hide !== b.nameHidden) {
+				b.nameHidden = hide;
+				b.text.style.opacity = hide ? '0' : '';
+			}
+		}
+	}
+
 
 	// ---- Entrance ----
 	/** How far the orbit plane has tipped back during the entrance, 0 (face-on) to 1 (the system's tilt). */
@@ -487,7 +571,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const reach = easeReach(u);
 		const a = sat.a0 + sat.sweep * (sat.body ? easeSweep(u) : reach);
 		const r0 = sat.r0 * sunD;
-		const r = lerp(r0, sat.body ? sat.body.radius * view.R : r0 * ENTRANCE_SPARE_DRIFT, reach);
+		const r = lerp(r0, sat.body ? sat.to.r * view.R : r0 * ENTRANCE_SPARE_DRIFT, reach);
 		const sin = Math.sin(a);
 		// Depth (scale, dimming) grows as the plane tips; stacking follows the side from the start, as in the logo.
 		const depth = sin * tipped();
@@ -498,7 +582,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			y: view.cy + r * sin * view.tilt,
 			scale: sat.body ? size / sat.body.d0 : 1,
 			size,
-			z: Math.round(Z_SUN + Z_SPAN * sin),
+			z: Math.round(Z_SUN + Z_SPAN * (r / view.R) * sin),
 			opacity: depth < 0 ? 0.7 + 0.3 * (1 + depth) : 1,
 			planet: easeFade(within(u, PLANET_FADE)),
 			u,
@@ -522,15 +606,16 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			const dy = parseFloat(el.style.getPropertyValue('--sy'));
 			const size = parseFloat(el.style.getPropertyValue('--sd'));
 			if (![dx, dy, size].every(Number.isFinite)) continue;
-			const body = bodies.find((b) => !b.sun && b.el.dataset.body === el.dataset.sat) ?? null;
-			sats.push({ el, body, a0: Math.atan2(dy, dx), r0: Math.hypot(dx, dy), size, sweep: 0, start: 0, duration: 0 });
+			const body = bodies.find((b) => b.orbit && b.el.dataset.body === el.dataset.sat) ?? null;
+			const to = body?.orbit ? orbitAt(body.orbit, 0, 0) : { angle: 0, r: 0 };
+			sats.push({ el, body, a0: Math.atan2(dy, dx), r0: Math.hypot(dx, dy), size, to, sweep: 0, start: 0, duration: 0 });
 		}
 		const flights = sats.filter((s) => s.body);
 		if (!flights.length) return null;
 
 		// Every planet turns the way the orbits do. The loop's starting rotation is chosen to make the
 		// turns as even as can be: the largest gap between the raw turns (mod one turn) is left out.
-		const raw = flights.map((s) => mod(s.body!.phase - s.a0, TAU)).sort((m, n) => m - n);
+		const raw = flights.map((s) => mod(s.to.angle - s.a0, TAU)).sort((m, n) => m - n);
 		let from = raw[0];
 		let gap = raw[0] + TAU - raw[raw.length - 1];
 		for (let i = 1; i < raw.length; i++) {
@@ -542,11 +627,11 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const startRot = ENTRANCE_MIN_SWEEP - from;
 
 		// The outermost leaves first and flies longest, so they all arrive together.
-		flights.sort((m, n) => n.body!.radius - m.body!.radius);
+		flights.sort((m, n) => n.to.r - m.to.r);
 		flights.forEach((s, i) => {
-			s.sweep = mod(s.body!.phase + startRot - s.a0, TAU);
+			s.sweep = mod(s.to.angle + startRot - s.a0, TAU);
 			s.start = ENTRANCE_HOLD + i * ENTRANCE_STAGGER;
-			s.duration = ENTRANCE_FLY + ENTRANCE_FLY_PER_RADIUS * s.body!.radius;
+			s.duration = ENTRANCE_FLY + ENTRANCE_FLY_PER_RADIUS * s.to.r;
 		});
 		for (const s of sats) {
 			if (s.body) continue;

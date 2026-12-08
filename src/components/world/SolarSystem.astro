@@ -1,6 +1,6 @@
 ---
 import { SECTIONS, SUN, SUN_SIZE } from '../../sections';
-import { angleAt, layoutFor, project, Z_SUN } from '../../world/orbit';
+import { layoutFor, orbitAt, project, ringFor, Z_SUN } from '../../world/orbit';
 import LogoSatellites from './art/LogoSatellites.astro';
 import Planet from './art/Planet.astro';
 import Sun from './art/Sun.astro';
@@ -16,19 +16,15 @@ const ref = layoutFor(REF_W, REF_H);
 const frac = (value: number, of: number) => (value / of).toFixed(4);
 
 const planets = SECTIONS.map((section) => {
-	const { radius, speed, phase, size } = section.orbit;
-	const p = project(angleAt(phase, speed, 0, 0), radius, ref);
+	const at = orbitAt(section.orbit, 0, 0);
+	const p = project(at.angle, at.r, ref);
 	return {
 		section,
-		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--z:${p.z};--o:${p.opacity.toFixed(3)};--size:${size};view-transition-name:body-${section.id}`,
+		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--z:${p.z};--o:${p.opacity.toFixed(3)};--size:${section.orbit.size};view-transition-name:body-${section.id}`,
 	};
 });
 
-const rings = SECTIONS.map((section) => ({
-	id: section.id,
-	rx: (ref.R * section.orbit.radius).toFixed(2),
-	ry: (ref.R * section.orbit.radius * ref.tilt).toFixed(2),
-}));
+const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.orbit, ref, 0) }));
 ---
 
 <nav data-system aria-label="Solar system" class="system" style={`--sun-size:${SUN_SIZE}`}>
@@ -45,10 +41,9 @@ const rings = SECTIONS.map((section) => ({
 				<ellipse
 					data-ring={ring.id}
 					id={`ring-${ring.id}`}
-					cx={ref.cx}
-					cy={ref.cy}
 					rx={ring.rx}
 					ry={ring.ry}
+					transform={ring.transform}
 					fill="none"
 					stroke="#fff"
 					stroke-opacity="0.16"
@@ -252,6 +247,8 @@ const rings = SECTIONS.map((section) => ({
 		will-change: transform;
 	}
 	.label-text {
+		/* system.ts hides a name while a nearer planet's name is over it. */
+		transition: opacity 0.35s ease;
 		white-space: nowrap;
 		font-size: 0.8125rem;
 		font-weight: 500;

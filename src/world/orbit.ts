@@ -4,14 +4,14 @@ export const TILT_DEFAULT = 0.36;
 /** Angle nearest the viewer. */
 export const FRONT = Math.PI / 2;
 /**
- * Stacking: the sun (and the near half of the rings) sits at Z_SUN; a body at depth d (-1 back to
- * 1 front) at Z_SUN + Z_SPAN * d. Fine-grained, so the nearer of two close bodies is on top and
+ * Stacking: the sun (and the near half of the rings) sits at Z_SUN; a body at distance d towards
+ * the viewer in the orbit plane (fraction of R, -1 back to 1 front) at Z_SUN + Z_SPAN * d. Fine-grained, so the nearer of two close bodies is on top and
  * takes the press where their hit areas overlap.
  */
 export const Z_SUN = 1000;
 export const Z_SPAN = 500;
 
-/** R is the largest orbit radius in px. */
+/** R, px: the farthest any orbit reaches from the sun. */
 export interface View {
 	cx: number;
 	cy: number;
@@ -39,25 +39,81 @@ export function layoutFor(width: number, height: number, tiltOverride?: number):
 	return { cx: width / 2, cy: height / 2, tilt, R };
 }
 
-export function project(angle: number, radiusFraction: number, view: View): Projected {
+/**
+ * A planet's orbit: an ellipse in the orbit plane with the sun at one focus. Sizes are fractions
+ * of R, so the farthest any orbit reaches from the sun, a * (1 + e), must not exceed 1.
+ */
+export interface Orbit {
+	/** Semi-major axis. */
+	a: number;
+	/** Eccentricity, 0 (round) to under 1. */
+	e: number;
+	/** Direction from the sun to the orbit's nearest point, radians in the orbit plane. */
+	w: number;
+	/** Mean motion, radians per second: once round in 2 pi / speed seconds, quicker near the sun. */
+	speed: number;
+	/** Mean anomaly at t = 0, radians. */
+	phase: number;
+}
+
+/** Where a body is in the orbit plane: direction from the sun (radians) and distance (fraction of R). */
+export interface OrbitPoint {
+	angle: number;
+	r: number;
+}
+
+/** Kepler's equation, M = E - e sin E, solved for the eccentric anomaly E, then the true anomaly. */
+export function trueAnomaly(mean: number, e: number): number {
+	let E = e < 0.8 ? mean : Math.PI;
+	for (let i = 0; i < 6; i++) E -= (E - e * Math.sin(E) - mean) / (1 - e * Math.cos(E));
+	return 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
+}
+
+/** Distance from the sun at true anomaly `nu`. */
+export function distanceAt(orbit: Orbit, nu: number): number {
+	return (orbit.a * (1 - orbit.e * orbit.e)) / (1 + orbit.e * Math.cos(nu));
+}
+
+/** Where the body is at time t with the whole system turned by `rot` (a drag turns the plane, rings and all). */
+export function orbitAt(orbit: Orbit, t: number, rot: number): OrbitPoint {
+	const nu = trueAnomaly(orbit.phase + orbit.speed * t, orbit.e);
+	return { angle: orbit.w + rot + nu, r: distanceAt(orbit, nu) };
+}
+
+/**
+ * Screen place of a point in the orbit plane. Size and dimming follow the direction (how far
+ * round to the front), stacking the true depth, so the nearer of two bodies is always on top.
+ */
+export function project(angle: number, r: number, view: View): Projected {
 	const depth = Math.sin(angle);
 	return {
-		x: view.cx + view.R * radiusFraction * Math.cos(angle),
-		y: view.cy + view.R * radiusFraction * depth * view.tilt,
+		x: view.cx + view.R * r * Math.cos(angle),
+		y: view.cy + view.R * r * depth * view.tilt,
 		depth,
 		scale: 1 + 0.35 * depth,
-		z: Math.round(Z_SUN + Z_SPAN * depth),
+		z: Math.round(Z_SUN + Z_SPAN * r * depth),
 		opacity: depth < 0 ? 0.7 + 0.3 * (1 + depth) : 1,
 	};
 }
 
-export function angleAt(phase: number, speed: number, t: number, rot: number): number {
-	return phase + speed * t + rot;
+/** The rot value that puts this body at FRONT at time t. */
+export function rotToFront(orbit: Orbit, t: number): number {
+	return FRONT - orbit.w - trueAnomaly(orbit.phase + orbit.speed * t, orbit.e);
 }
 
-/** The rot value that puts this body at FRONT at time t. */
-export function rotToFront(phase: number, speed: number, t: number): number {
-	return FRONT - phase - speed * t;
+/**
+ * The orbit's ring as an SVG ellipse centred at 0,0 with radii rx, ry (px), and the transform
+ * that puts it round the sun at cx, cy, turned by `rot` and tipped by the view's tilt.
+ */
+export function ringFor(orbit: Orbit, view: View, rot: number): { rx: number; ry: number; transform: string } {
+	const { a, e, w } = orbit;
+	const deg = (((w + rot) * 180) / Math.PI) % 360;
+	const r2 = (n: number) => Math.round(n * 100) / 100;
+	return {
+		rx: r2(view.R * a),
+		ry: r2(view.R * a * Math.sqrt(1 - e * e)),
+		transform: `translate(${r2(view.cx)} ${r2(view.cy)}) scale(1 ${Math.round(view.tilt * 10000) / 10000}) rotate(${r2(deg)}) translate(${r2(-view.R * a * e)} 0)`,
+	};
 }
 
 export function stepInertia(velocity: number): number {
