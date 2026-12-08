@@ -1,39 +1,168 @@
 ---
-import { Image } from 'astro:assets';
 import type { CollectionEntry } from 'astro:content';
 import FormattedDate from '../components/FormattedDate.astro';
+import Cover from '../components/posts/Cover.astro';
+import Planet from '../components/world/art/Planet.astro';
 import World from './World.astro';
-import type { SectionId } from '../sections';
+import { NEUTRAL_PALETTE, SECTIONS, paletteStyle, type SectionId } from '../sections';
+import { transitionVars } from '../posts/transition';
 
-type Props = CollectionEntry<'blog'>['data'] & { section?: SectionId | 'about' };
+type Props = CollectionEntry<'blog'>['data'] & {
+	section?: SectionId | 'about';
+	/** The post's id, for its cover and its transition names; absent on pages that are not posts (About). */
+	id?: string;
+};
 
-const { title, description, pubDate, updatedDate, heroImage, section } = Astro.props;
+const { title, description, pubDate, updatedDate, heroImage, section, id } = Astro.props;
+const home = SECTIONS.find((s) => s.id === section);
+const palette = home?.palette ?? NEUTRAL_PALETTE;
 ---
 
 <World title={title} description={description} type="article" image={heroImage || undefined} current={section ?? null}>
-	<div class="max-w-5xl mx-auto">
+	<div class="post-page max-w-5xl mx-auto text-white" style={paletteStyle(palette)}>
 		<slot name="header" />
-		<article class="relative rounded-xl border border-white/10 bg-white/5 backdrop-blur-sm min-h-50 flex flex-col items-center justify-center text-white">
-						<div class="hero-image">
-						{heroImage && <Image width={1020} height={510} class="rounded-xl" src={heroImage} alt="" />}
-					</div>
-					<div class="p-8 w-full min-w-0">
-						<h1 class="text-2xl font-bold">{title}</h1>
-						<div class="text-sm text-white/70">
-							<FormattedDate date={pubDate} />
-							{
-								updatedDate && (
-									<div class="last-updated-on">
-										Last updated on <FormattedDate date={updatedDate} />
-									</div>
-								)
-							}
-						</div>
-						<hr class="my-4" />
-						<div class="prose prose-invert max-w-none wrap-break-word [&_iframe]:max-w-full">
-							<slot />
-						</div>
-					</div>
-				</article>
+		{
+			home && (
+				<a href={home.path} class="post-back">
+					<span class="post-back-planet" aria-hidden="true">
+						<Planet id={home.id} place="back" cluster />
+					</span>
+					<span>
+						<span class="sr-only">Back to </span>
+						{home.name}
+					</span>
+				</a>
+			)
+		}
+		<header class="post-head" data-vt-active={id ? '' : undefined} style={id ? transitionVars(id) : undefined}>
+			{
+				id && (
+					<Cover
+						id={id}
+						palette={palette}
+						image={heroImage}
+						width={1020}
+						eager
+						priority
+						class:list={['post-hero vt-cover', { 'post-hero-art': !heroImage }]}
+					/>
+				)
+			}
+			<h1 class="post-title vt-title">{title}</h1>
+			<div class="post-meta">
+				<FormattedDate date={pubDate} />
+				{
+					updatedDate && (
+						<span class="last-updated-on">
+							Last updated on <FormattedDate date={updatedDate} />
+						</span>
+					)
+				}
+			</div>
+		</header>
+		<article class="post-body">
+			<div class="prose prose-invert max-w-none wrap-break-word [&_iframe]:max-w-full">
+				<slot />
+			</div>
+		</article>
 	</div>
 </World>
+
+<style>
+	.post-page {
+		padding-bottom: 2rem;
+	}
+	.post-back {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-bottom: 1rem;
+		padding: 0.25rem 0.875rem 0.25rem 0.375rem;
+		border-radius: 9999px;
+		background: var(--sec-panel);
+		color: var(--sec-accent);
+		font-size: 0.875rem;
+		font-weight: 700;
+		box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.08);
+		transition:
+			transform 0.18s ease,
+			box-shadow 0.18s ease;
+	}
+	.post-back::before {
+		content: '←' / '';
+		order: -1;
+		padding-left: 0.25rem;
+	}
+	.post-back:hover {
+		transform: translateX(-2px);
+		box-shadow: inset 0 0 0 1.5px var(--sec-accent);
+	}
+	.post-back:focus-visible {
+		outline: 3px solid var(--sec-accent);
+		outline-offset: 3px;
+	}
+	.post-back-planet {
+		display: block;
+		width: 1.375rem;
+		height: 1.375rem;
+	}
+	.post-head {
+		display: flex;
+		flex-direction: column;
+		gap: 0.625rem;
+		margin-bottom: 1.5rem;
+	}
+	.post-head :global(.post-hero) {
+		aspect-ratio: 2 / 1;
+		border-radius: 1.25rem;
+		margin-bottom: 0.875rem;
+		box-shadow: 0 6px 0 0 rgb(4 2 24 / 0.45);
+	}
+	/* An illustrated cover is a banner here, not a picture: lower, so the post starts sooner. */
+	.post-head :global(.post-hero-art) {
+		aspect-ratio: 4 / 1;
+	}
+	.post-title {
+		font-size: 2.5rem;
+		line-height: 1.15;
+		font-weight: 700;
+		text-wrap: balance;
+	}
+	.post-meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1rem;
+		color: var(--sec-accent);
+		font-size: 0.9375rem;
+	}
+	.post-meta .last-updated-on {
+		color: rgb(255 255 255 / 0.75);
+	}
+	.post-body {
+		min-width: 0;
+		padding: 2rem;
+		border-radius: 1.25rem;
+		background: var(--sec-panel);
+		box-shadow:
+			inset 0 0 0 1.5px rgb(255 255 255 / 0.07),
+			0 6px 0 0 rgb(4 2 24 / 0.45);
+	}
+	.post-body :global(.prose a) {
+		color: var(--sec-accent);
+	}
+	.post-body :global(a:focus-visible) {
+		outline: 3px solid var(--sec-accent);
+		outline-offset: 2px;
+	}
+	@media (max-width: 639px) {
+		.post-title {
+			font-size: 1.625rem;
+		}
+		.post-head :global(.post-hero-art) {
+			aspect-ratio: 3 / 1;
+		}
+		.post-body {
+			padding: 1.25rem;
+		}
+	}
+</style>

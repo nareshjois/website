@@ -80,11 +80,63 @@ const { title, description, image, type = 'website', current = null, home = fals
 	 * captured for the view transition.
 	 */
 
-	type Travel = 'in' | 'out' | 'hop';
+	type Travel = 'in' | 'out' | 'hop' | 'post';
 
 	const BODY_PATHS = new Map<string, string>([...SECTIONS.map((s) => [s.path, s.id] as const), [SUN.path, SUN.id]]);
 	const bodyAt = (url: URL) => BODY_PATHS.get(url.pathname.replace(/\/+$/, ''));
 	const isHome = (url: URL) => url.pathname === '/';
+	/** A post's id from its URL (/blog/<year>/<slug>/), or undefined. */
+	const postAt = (url: URL) => /^\/blog\/(\d{4}\/[^/]+)\/?$/.exec(url.pathname)?.[1];
+	/** A list of posts: a section page or /blog. */
+	const isList = (url: URL) => {
+		const body = bodyAt(url);
+		return (body !== undefined && body !== SUN.id) || /^\/blog\/?$/.test(url.pathname);
+	};
+	const cardOf = (id: string) => document.querySelector<HTMLElement>(`[data-post-card="${CSS.escape(id)}"]`);
+	/** Going back from a post to a list: the post whose card the hero shrinks into. */
+	let returningPost: string | undefined;
+
+	/**
+	 * Into a post from a list that shows its card, or back from a post to its own section or /blog:
+	 * the card and the post's header are named for the move (global.css, "Into a post").
+	 */
+	function postTravel(from: URL, to: URL): boolean {
+		returningPost = undefined;
+		const opening = isList(from) ? postAt(to) : undefined;
+		if (opening) {
+			const card = cardOf(decodeURIComponent(opening));
+			if (!card) return false;
+			card.dataset.vtActive = '';
+			return true;
+		}
+		const leaving = postAt(from);
+		const own = document.documentElement.dataset.current;
+		if (leaving && isList(to) && (bodyAt(to) === own || !bodyAt(to))) {
+			returningPost = decodeURIComponent(leaving);
+			return true;
+		}
+		return false;
+	}
+	/**
+	 * The picture at the far end of the move (the post's hero going in, the card's cover coming
+	 * back) is loaded before the new page is shown, so the snapshot is not an empty box. A slow
+	 * picture holds the navigation up at most a little.
+	 */
+	function primeImage(img: HTMLImageElement | null | undefined): Promise<unknown> | undefined {
+		const src = img?.getAttribute('src');
+		if (!img || !src) return;
+		img.loading = 'eager';
+		const pre = new Image();
+		if (img.srcset) {
+			pre.srcset = img.srcset;
+			pre.sizes = img.sizes;
+		}
+		pre.src = src;
+		return Promise.race([pre.decode().catch(() => {}), new Promise((done) => setTimeout(done, 500))]);
+	}
+	function clearPostTravel() {
+		for (const card of document.querySelectorAll<HTMLElement>('[data-post-card][data-vt-active]')) delete card.dataset.vtActive;
+	}
 
 	let system: { root: HTMLElement; cleanup: () => void } | null = null;
 	let travel: Travel | null = null;
@@ -170,20 +222,43 @@ const { title, description, image, type = 'website', current = null, home = fals
 	}
 
 	document.addEventListener('astro:before-preparation', (event) => {
-		const { from, to, signal, sourceElement } = event as TransitionBeforePreparationEvent;
+		const prep = event as TransitionBeforePreparationEvent;
+		const { from, to, signal, sourceElement } = prep;
 		const token = ++journey;
 		const fromBody = bodyAt(from);
 		const toBody = bodyAt(to);
 		// A moon or a belt rock on the home page is a link to a post: the camera flies in through it.
 		const moon = isHome(from) ? sourceElement?.closest('[data-system] :is([data-moon], [data-rock])') : null;
+		clearPostTravel();
 		travel = isHome(from) && (toBody || moon) ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
+		// Only when the move can be drawn: motion on, and transition classes supported (global.css); otherwise a plain, immediate fade.
+		const morph = document.documentElement.dataset.motion === 'on' && CSS.supports('view-transition-class', 'a');
+		if (!travel && morph && postTravel(from, to)) {
+			travel = 'post';
+			const load = prep.loader;
+			const back = returningPost;
+			prep.loader = async () => {
+				await load();
+				const img = back
+					? prep.newDocument.querySelector<HTMLImageElement>(`[data-post-card="${CSS.escape(back)}"] .vt-cover img`)
+					: prep.newDocument.querySelector<HTMLImageElement>('.post-head .vt-cover img');
+				await primeImage(img);
+			};
+		}
 		travelBody = isHome(to) ? fromBody : toBody;
 		travelFrom = centreOf(moon ?? focusBody(travelBody));
 		// Set before the old page is captured, so planet names stay out of the flying snapshots.
 		if (travel) document.documentElement.dataset.travel = travel;
 		else delete document.documentElement.dataset.travel;
 		// A navigation abandoned before its swap (another one started) must not leave the page travelling.
-		signal.addEventListener('abort', () => endTravel(token), { once: true });
+		signal.addEventListener(
+			'abort',
+			() => {
+				endTravel(token);
+				clearPostTravel();
+			},
+			{ once: true },
+		);
 	});
 
 	document.addEventListener('astro:page-load', startAmbient);
@@ -193,7 +268,10 @@ const { title, description, image, type = 'website', current = null, home = fals
 		stopAmbient = null;
 		const { viewTransition } = event as TransitionBeforeSwapEvent;
 		const token = journey;
-		viewTransition.finished.finally(() => endTravel(token));
+		viewTransition.finished.finally(() => {
+			endTravel(token);
+			if (journey === token) clearPostTravel();
+		});
 	});
 
 	document.addEventListener('astro:after-swap', () => {
@@ -202,6 +280,17 @@ const { title, description, image, type = 'website', current = null, home = fals
 		rememberBody();
 		const html = document.documentElement;
 		if (!travel) return;
+		if (travel === 'post') {
+			html.dataset.travel = travel;
+			// Back in the list: the card the post shrinks into, brought into view if the list opened elsewhere (the dock link opens it at the top).
+			const card = returningPost ? cardOf(returningPost) : null;
+			if (card) {
+				card.dataset.vtActive = '';
+				const r = card.getBoundingClientRect();
+				if (r.bottom < 0 || r.top > window.innerHeight) card.scrollIntoView({ block: 'center', behavior: 'instant' });
+			}
+			return;
+		}
 		const [toX, toY] = centreOf(focusBody(travelBody));
 		html.dataset.travel = travel;
 		html.style.setProperty('--travel-from-x', `${travelFrom[0]}px`);
