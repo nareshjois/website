@@ -9,9 +9,12 @@ import cloudflare from '@astrojs/cloudflare';
 import { remarkContentImages } from './src/plugins/remark-content-images.mjs';
 import { photosDev } from './src/plugins/photos-dev.mjs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-// The photos' data (written by `bun run photos:sync`). PHOTOS_DATA points the site at another file, e.g. a sample set.
-const photosData = path.resolve(process.env.PHOTOS_DATA ?? './src/data/photos.json');
+// The photos' data (written by `bun run photos:sync`). PHOTOS_DATA points the site at another file, e.g. a sample set;
+// a relative one is taken from the project folder (this file's), wherever the command was started.
+const projectDir = fileURLToPath(new URL('.', import.meta.url));
+const photosData = path.resolve(projectDir, process.env.PHOTOS_DATA ?? 'src/data/photos.json');
 
 // https://astro.build/config
 export default defineConfig({

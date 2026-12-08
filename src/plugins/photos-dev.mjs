@@ -1,9 +1,9 @@
 // @ts-check
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_PHOTOS_BASE } from '../photos/config';
 
 const PREFIX = '/_photos/';
-const CACHE = path.resolve('.photos-cache');
 const TYPES = { '.avif': 'image/avif', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 
 /**
@@ -13,11 +13,13 @@ const TYPES = { '.avif': 'image/avif', '.jpg': 'image/jpeg', '.webp': 'image/web
  * @returns {import('vite').Plugin}
  */
 export function photosDev() {
-	const remote = (process.env.PUBLIC_PHOTOS_BASE ?? 'https://photos.nareshjois.com').replace(/\/+$/, '');
+	const remote = (process.env.PUBLIC_PHOTOS_BASE || DEFAULT_PHOTOS_BASE).replace(/\/+$/, '');
 	return {
 		name: 'photos-dev',
 		apply: 'serve',
 		configureServer(server) {
+			// The project's own .photos-cache/, wherever the dev server was started from (--root).
+			const CACHE = path.resolve(server.config.root, '.photos-cache');
 			server.middlewares.use((req, res, next) => {
 				const url = req.url ?? '';
 				if (!url.startsWith(PREFIX)) return next();
