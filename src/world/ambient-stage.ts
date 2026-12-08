@@ -272,7 +272,8 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 			const m0 = meanOf(nu0);
 			const m1 = meanOf(nu1);
 			const path = (u: number) => at(trueOf(lerp(m0, m1, u)));
-			if (!clear(samples(path, 24), 18 * k * size)) continue;
+			// Checked evenly along the curve, not in time: the quick swing near the sun is where the planets are.
+			if (!clear(samples((u) => at(lerp(nu0, nu1, u)), 32), 18 * k * size)) continue;
 			const diag = half * 2;
 			return {
 				pose(t) {

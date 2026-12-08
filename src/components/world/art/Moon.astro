@@ -52,6 +52,10 @@ const { look, color, p } = Astro.props;
 		width: 100%;
 		height: 100%;
 	}
+	/* The square drawing takes no presses (its round holder does), so its corners do not reach past the moon. */
+	.moon-art {
+		pointer-events: none;
+	}
 	.moon-art :global([data-shade]) {
 		transform-box: view-box;
 		transform-origin: 50% 50%;

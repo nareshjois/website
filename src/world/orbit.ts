@@ -146,11 +146,22 @@ export function moonDirection(moon: MoonOrbit, t: number, rot: number, tilt: num
 }
 
 /**
- * A moon's distance from its planet's centre, px, for a planet drawn `planetD` px across: never
- * so close that the moon's hit area (SolarSystem.astro) reaches over the planet on small screens.
+ * A moon's distance from its planet's centre in the orbit plane, px, for a planet drawn `planetD`
+ * px across: at least the planet's radius plus a margin, so the moon itself stays off the planet
+ * on small screens. On screen the tilt shortens it as the moon passes in front or behind, so the
+ * hit area is trimmed separately (`moonHitScale`).
  */
 export function moonReach(dist: number, planetD: number): number {
 	return Math.max(dist * planetD, planetD / 2 + dist * MOON_CLEAR);
+}
+
+/**
+ * How much of a moon's hit area (radius `padR` px on screen) to keep so it never reaches over its
+ * planet's disc: the moon is `offset` px from the planet's centre, the planet `planetR` and the
+ * moon `moonR` px in radius. Never smaller than the moon itself, which wins on its own disc.
+ */
+export function moonHitScale(offset: number, planetR: number, moonR: number, padR: number): number {
+	return Math.min(1, Math.max(moonR, offset - planetR) / padR);
 }
 
 /** px per unit of a moon's `dist` kept clear between the planet's edge and the moon's centre. */

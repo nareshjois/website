@@ -1,7 +1,7 @@
 ---
 import { getCollection } from 'astro:content';
 import { SECTIONS, SUN, SUN_SIZE, sectionForPost } from '../../sections';
-import { layoutFor, MOON_CLEAR, moonDirection, moonZ, orbitAt, project, ringFor, Z_SUN } from '../../world/orbit';
+import { layoutFor, MOON_CLEAR, moonDirection, moonReach, moonZ, orbitAt, project, ringFor, Z_SUN } from '../../world/orbit';
 import LogoSatellites from './art/LogoSatellites.astro';
 import Moon from './art/Moon.astro';
 import Planet from './art/Planet.astro';
@@ -28,10 +28,13 @@ const planets = SECTIONS.map((section) => {
 	const moons = section.moons.slice(0, latest.length).map((moon, i) => {
 		// Its direction from the planet; the distance (moonReach) is worked out in CSS from the planet's size.
 		const m = moonDirection(moon, 0, 0, ref.tilt);
+		// Which half of the system it is in at the reference size: its name then runs inwards.
+		const x = p.x + m.ux * moonReach(moon.dist, section.orbit.size * ref.R);
 		return {
 			moon,
 			post: latest[i],
-			style: `${pos};--ux:${m.ux.toFixed(4)};--uy:${m.uy.toFixed(4)};--dist:${moon.dist};--clear:${MOON_CLEAR}px;--planet-size:${section.orbit.size};--z:${moonZ(p.z, m.front)};--size:${moon.size}`,
+			side: x < ref.cx ? 'west' : 'east',
+			style: `${pos};--ux:${m.ux.toFixed(4)};--uy:${m.uy.toFixed(4)};--un:${Math.hypot(m.ux, m.uy).toFixed(4)};--dist:${moon.dist};--clear:${MOON_CLEAR}px;--planet-size:${section.orbit.size};--z:${moonZ(p.z, m.front)};--size:${moon.size}`,
 		};
 	});
 	return {
@@ -114,8 +117,17 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 						<span class="label-text">{section.name}</span>
 					</span>
 				</a>
-				{moons.map(({ moon, post, style }, i) => (
-					<a data-moon={section.id} href={`/blog/${post.id}/`} class="body moon" draggable="false" style={style}>
+				{moons.map(({ moon, post, side, style }, i) => (
+					<a
+						data-moon={section.id}
+						data-side={side}
+						href={`/blog/${post.id}/`}
+						class="body moon"
+						aria-label={post.data.title}
+						draggable="false"
+						style={style}
+					>
+						<span class="moon-hit" data-moon-hit aria-hidden="true" />
 						<span class="disc" aria-hidden="true">
 							<Moon look={moon.look} color={moon.color} p={`moon-${section.id}-${i}`} />
 						</span>
@@ -234,9 +246,25 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 		left: calc(var(--edge) + (100% - 2 * var(--edge)) * var(--x) + var(--ux) * var(--reach));
 		top: calc(100% * var(--y) + var(--uy) * var(--reach));
 	}
-	/* Comfortable for a finger without covering much of its planet; where they overlap, the nearer takes the press. */
+	/*
+	 * The hit area: comfortable for a finger, but never reaching over its planet's disc (the planet
+	 * takes every press on itself, the moon on itself). When live, system.ts shrinks it with a
+	 * transform as the moon comes close; without the script it is sized here for the fixed place.
+	 */
 	.moon::before {
+		content: none;
+	}
+	.moon-hit {
+		position: absolute;
+		left: 50%;
+		top: 50%;
 		width: max(100% + 0.75rem, 2rem);
+		aspect-ratio: 1;
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+	}
+	.system:not([data-live]) .moon-hit {
+		width: clamp(100%, 2 * (var(--un) * var(--reach) - var(--planet-d) / 2), max(100% + 0.75rem, 2rem));
 	}
 	/* A moon's name is its post's title: shown only while it is hovered or focused, wrapped if long. */
 	.moon .label {
@@ -249,6 +277,16 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 	/* Looked at, a moon comes to the top so its name can be read (system.ts does the same when live). */
 	.system:not([data-live]) .moon:is(:hover, :focus-visible) {
 		z-index: 1501;
+	}
+	/* Without the script nothing keeps a name inside the edges: it runs inwards from its moon, never past the middle. */
+	.system:not([data-live]) .moon[data-side='west'] .label {
+		justify-content: flex-start;
+	}
+	.system:not([data-live]) .moon[data-side='east'] .label {
+		justify-content: flex-end;
+	}
+	.system:not([data-live]) .moon .label-text {
+		max-width: min(15rem, 50vw - 1.5rem);
 	}
 	.moon .label-text {
 		flex: none;

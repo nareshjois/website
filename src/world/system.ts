@@ -7,6 +7,7 @@ import {
 	isClick,
 	layoutFor,
 	moonDirection,
+	moonHitScale,
 	moonReach,
 	moonZ,
 	type Orbit,
@@ -167,8 +168,11 @@ interface Body {
 	kind: 'sun' | 'planet' | 'moon';
 	/** Planets only. */
 	orbit: Orbit | null;
-	/** Moons only: the moon's orbit and the planet it circles. */
+	/** Moons only: the moon's orbit and the planet it circles; its hit area, full diameter px (unscaled) and last scale. */
 	moon: (Moon & { of: Body }) | null;
+	hit: HTMLElement | null;
+	hitD: number;
+	hs: number;
 	size: number;
 	/** Base diameter in px at the default layout. */
 	d0: number;
@@ -253,6 +257,9 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			kind,
 			orbit,
 			moon,
+			hit: el.querySelector<HTMLElement>('[data-moon-hit]'),
+			hitD: 0,
+			hs: NaN,
 			size,
 			d0: 0,
 			fx: 0,
@@ -300,6 +307,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		save(b.el, 'style');
 		if (b.label) save(b.label, 'style');
 		if (b.text) save(b.text, 'style');
+		if (b.hit) save(b.hit, 'style');
 		for (const shade of b.shades) save(shade, 'style');
 	}
 	for (const svg of svgs) {
@@ -426,6 +434,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		for (const b of bodies) {
 			b.labelHalf = b.text ? b.text.offsetWidth / 2 : 0;
 			b.labelH = b.text ? b.text.offsetHeight : 0;
+			b.hitD = b.hit ? b.hit.offsetWidth : 0;
+			b.hs = NaN;
 			b.lx = NaN;
 		}
 	}
@@ -469,11 +479,21 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			} else if (b.moon) {
 				// Round its planet as the planet is drawn this frame, and at its depth; fading in after the entrance.
 				const of = b.moon.of;
-				const m = moonDirection(b.moon, t, rot, view.tilt);
-				const reach = moonReach(b.moon.dist, of.d0 * of.fScale);
+				// Turned as the rings and planets are (during the entrance, by the rotation it ends on).
+				const m = moonDirection(b.moon, t, entrance ? entrance.rot : rot, view.tilt);
+				const planetD = of.d0 * of.fScale;
+				const reach = moonReach(b.moon.dist, planetD);
 				x = of.fx + m.ux * reach;
 				y = of.fy + m.uy * reach;
 				s = b.hover * of.fDepth;
+				if (b.hit) {
+					// Trim the hit area so it never reaches over the planet's disc.
+					const hs = round2(moonHitScale(Math.hypot(m.ux, m.uy) * reach, planetD / 2, (b.d0 * s) / 2, (b.hitD * s) / 2));
+					if (hs !== b.hs) {
+						b.hit.style.transform = `translate(-50%, -50%) scale(${hs})`;
+						b.hs = hs;
+					}
+				}
 				// Looked at, it comes to the top so its name (its post's title) can be read.
 				z = b === hovered || b === focused ? Z_SUN + Z_SPAN + 1 : moonZ(of.z, m.front);
 				o = of.fOpacity * (entrance ? ringsShown() : 1);
