@@ -17,6 +17,7 @@ type Entry = [id: string, place: string, width: number, height: number, widths: 
 let order: Promise<Entry[]> | null = null;
 const loadOrder = () =>
 	(order ??= fetch('/photos/order.json')
+		// On failure the list is empty, and the viewer keeps the page's unfiltered neighbours.
 		.then((r) => (r.ok ? (r.json() as Promise<Entry[]>) : []))
 		.catch(() => {
 			order = null;
@@ -111,6 +112,7 @@ export function mountViewer(root: HTMLElement): () => void {
 				const on = new Set(filter);
 				const list = all.filter((e) => on.has(e[1]));
 				const i = list.findIndex((e) => e[0] === id);
+				// Not in the filter (or order.json failed to load, giving an empty list): the page's own unfiltered neighbours stay.
 				if (i < 0) return;
 				aim('prev', list[i - 1]);
 				aim('next', list[i + 1]);

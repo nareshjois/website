@@ -259,7 +259,9 @@ const { title, description, image, type = 'website', current = null, home = fals
 		// A moon or a belt rock on the home page is a link to a post: the camera flies in through it.
 		const moon = isHome(from) ? sourceElement?.closest('[data-system] :is([data-moon], [data-rock])') : null;
 		clearPostTravel();
-		travel = isHome(from) && (toBody || moon) ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
+		// Same page, only the query changing (the Photos wall's ?place= on back/forward): no travel.
+		const samePage = from.pathname === to.pathname;
+		travel = samePage ? null : isHome(from) && (toBody || moon) ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
 		// Only when the move can be drawn: motion on, and transition classes supported (global.css); otherwise a plain, immediate fade.
 		const morph = document.documentElement.dataset.motion === 'on' && CSS.supports('view-transition-class', 'a');
 		if (!travel && morph && postTravel(from, to)) {

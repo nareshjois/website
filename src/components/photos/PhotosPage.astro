@@ -109,7 +109,7 @@ const pins: PinPlace[] = PLACES.filter((p) => p.lat !== undefined && p.lon !== u
 						</ul>
 					)}
 				</section>
-				<script type="application/json" data-globe-places set:html={JSON.stringify(pins)} />
+				<script type="application/json" data-globe-places set:html={JSON.stringify(pins).replace(/</g, '\\u003c')} />
 				<PhotoWall photos={PHOTOS} place={place?.slug} />
 			</>
 		)

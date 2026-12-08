@@ -274,6 +274,8 @@ export function mountGlobe(stage: HTMLElement, places: PinPlace[], opts: Options
 			const show = !!at;
 			if (show !== pin.shown) {
 				pin.shown = show;
+				// A focused pin turning out of sight hands focus to the globe, rather than losing it.
+				if (!show && document.activeElement === pin.el) stage.focus({ preventScroll: true });
 				pin.el.hidden = !show;
 			}
 			if (at) pin.el.style.transform = `translate(${(at[0] - half).toFixed(1)}px, ${(at[1] - half).toFixed(1)}px)`;

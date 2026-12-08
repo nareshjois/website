@@ -40,6 +40,8 @@ export function mountWall(root: HTMLElement): WallHandle {
 	let selected: string[] = [];
 	let globe: GlobeHandle | null = null;
 	let destroyed = false;
+	/** The choice the status line describes: at first, the one the page was built with. */
+	let statusKey = root.dataset.place ?? '';
 
 	function render() {
 		const on = new Set(selected);
@@ -63,7 +65,10 @@ export function mountWall(root: HTMLElement): WallHandle {
 			if (on.has(chip.dataset.placeChip!)) chip.setAttribute('aria-current', 'true');
 			else chip.removeAttribute('aria-current');
 		}
-		if (status) {
+		// The live region is only rewritten when the choice really changed (not when the page's own markup already says it).
+		const key = selected.join(',');
+		if (status && key !== statusKey) {
+			statusKey = key;
 			status.textContent = '';
 			const text = document.createElement('span');
 			if (!on.size) text.textContent = `All ${count(total)}`;
@@ -156,6 +161,8 @@ export function mountWall(root: HTMLElement): WallHandle {
 				selected,
 				onPick: (slugs) => pick(slugs),
 			});
+		}).catch(() => {
+			// the globe's script did not load (offline): the chips still filter the wall
 		});
 	}
 
