@@ -31,7 +31,7 @@ const dotSize = (size: number) => Math.round(12 + size * 40);
 						aria-current={current === section.id ? 'page' : undefined}
 					>
 						<span class="dock-dot" aria-hidden="true" style={`--size:${dotSize(section.orbit.size)}px`}>
-							<Planet id={section.id} place="dock" />
+							<Planet id={section.id} place="dock" cluster />
 						</span>
 						<span class="dock-name">{section.name}</span>
 					</a>

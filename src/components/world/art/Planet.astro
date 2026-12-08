@@ -8,7 +8,7 @@ import Photos from './planets/Photos.astro';
 import Sketches from './planets/Sketches.astro';
 
 /**
- * A section's planet: a square SVG that fills its container, from a dock dot of about 15 px
+ * A section's planet (for Archive, the belt's named asteroid): a square SVG that fills its container, from a dock dot of about 15 px
  * to a header sphere. Fine detail sits in `.detail` groups, hidden when the planet is small.
  * Movies' ring reaches outside the box (the SVG does not clip), so the box stays the disc.
  */
@@ -16,9 +16,11 @@ interface Props {
 	id: SectionId;
 	/** Where this copy is drawn, when the page has another copy of the same planet: keeps its ids unique. */
 	place?: string;
+	/** Archive only: drawn with companion rocks, a piece of the belt (the dock and the section's header). */
+	cluster?: boolean;
 }
 
-const { id, place } = Astro.props;
+const { id, place, cluster = false } = Astro.props;
 
 const DRAWINGS = {
 	movies: Movies,
@@ -36,7 +38,7 @@ const p = place ? `planet-${id}-${place}` : `planet-${id}`;
 
 <span class="planet" aria-hidden="true">
 	<svg viewBox="0 0 100 100" focusable="false">
-		<Drawing p={p} />
+		{id === 'archive' ? <Archive p={p} cluster={cluster} /> : <Drawing p={p} />}
 	</svg>
 </span>
 

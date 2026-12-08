@@ -117,6 +117,16 @@ export function ringFor(orbit: Orbit, view: View, rot: number): { rx: number; ry
 }
 
 /**
+ * The transform that draws the orbit plane, in units of R, round the sun at cx, cy, turned by
+ * `angle` and tipped by the view's tilt: as `ringFor` does for a ring, for the belt's layers.
+ */
+export function planeTransform(view: View, angle: number): string {
+	const r2 = (n: number) => Math.round(n * 100) / 100;
+	const deg = r2((((angle * 180) / Math.PI) % 360 + 360) % 360);
+	return `translate(${r2(view.cx)} ${r2(view.cy)}) scale(1 ${Math.round(view.tilt * 10000) / 10000}) rotate(${deg}) scale(${r2(view.R)})`;
+}
+
+/**
  * A moon's small orbit round its planet: a circle in the orbit plane, seen tipped by the view's
  * tilt and then leaned by `incline`, so each moon's ellipse slants its own way.
  */

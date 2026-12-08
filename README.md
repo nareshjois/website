@@ -17,13 +17,13 @@ Personal website and blog for Naresh Jois.
 ├── src/
 │   ├── components/
 │   │   ├── world/    # The solar system: home system, dock, sky, passing visitors, motion switch
-│   │   │   └── art/  # Inline SVG artwork: the sun, planets and the logo's satellites
+│   │   │   └── art/  # Inline SVG artwork: the sun, planets, moons, the belt's rocks and the logo's satellites
 │   │   └── ui/       # Shared React components
 │   ├── content/      # Blog posts (MDX/Markdown)
 │   ├── layouts/      # Page layouts (World.astro is the shared layout and page travel)
 │   ├── pages/        # Route pages (home, section pages, About, posts)
-│   ├── world/        # Client scripts: orbit maths, home system, entrance, visitors, motion preference
-│   ├── sections.ts   # The six sections (planets): names, paths, orbits, and which posts go where
+│   ├── world/        # Client scripts: orbit maths, asteroid belt, home system, entrance, visitors, motion preference
+│   ├── sections.ts   # The six sections (five planets and the Archive asteroid belt): names, paths, orbits, and which posts go where
 │   └── consts.ts     # Site configuration
 ├── astro.config.mjs
 └── package.json

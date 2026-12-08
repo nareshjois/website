@@ -1,6 +1,7 @@
 import { animate, cubicBezier } from 'motion';
 import { LIGHT_ANGLE } from './shade';
 import { LAST_BODY_KEY, type Moon, SECTIONS, SUN, SUN_SIZE } from '../sections';
+import { BELT_LAYERS, beltAngle, LINK_ROCKS } from './belt';
 import {
 	clampDt,
 	clampTilt,
@@ -13,6 +14,7 @@ import {
 	type Orbit,
 	orbitAt,
 	type OrbitPoint,
+	planeTransform,
 	project,
 	ringFor,
 	rotToFront,
@@ -100,6 +102,8 @@ const LABEL_DROP = 6.4;
 const LABEL_SPARE = 6;
 /** Smallest moon drawn, px across (SolarSystem.astro). */
 const MOON_MIN = 8;
+/** Smallest linked belt rock drawn, px across (SolarSystem.astro). */
+const ROCK_MIN = 9;
 
 /* Easing rates, per second: higher is snappier. */
 const EASE_SLOW_DOWN = 3.2;
@@ -141,7 +145,7 @@ const round4 = (n: number) => Math.round(n * 10000) / 10000;
  */
 export interface SystemScene {
 	sun: { x: number; y: number };
-	/** The sun and every planet. */
+	/** The sun and every planet (the belt's named asteroid among them). */
 	bodies: { x: number; y: number; r: number }[];
 	/** R, px (the outermost orbit's reach), and the orbit plane's tilt, this frame. */
 	R: number;
@@ -168,8 +172,9 @@ interface Body {
 	text: HTMLElement | null;
 	/** Planet shading, turned so the lit side faces the sun. */
 	shades: SVGElement[];
-	kind: 'sun' | 'planet' | 'moon';
-	/** Planets only. */
+	/** A rock is one of the belt's few linked rocks: it goes round like a planet, named like a moon. */
+	kind: 'sun' | 'planet' | 'moon' | 'rock';
+	/** Planets (and the belt's named asteroid) and rocks only. */
 	orbit: Orbit | null;
 	/** Moons only: the moon's orbit and the planet it circles; its hit area, full diameter px (unscaled) and last scale. */
 	moon: (Moon & { of: Body }) | null;
@@ -244,8 +249,14 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	const save = (el: Element, attr: string) => saved.push([el, attr, el.getAttribute(attr)]);
 
 	const svgs = Array.from(root.querySelectorAll<SVGSVGElement>('[data-rings]'));
-	const clip = root.querySelector<SVGRectElement>('[data-ring-clip]');
-	const rings = SECTIONS.map((s) => root.querySelector<SVGEllipseElement>(`[data-ring="${s.id}"]`));
+	// Each clip keeps the near half (below the sun's centre) or, for the belt's far half, the far half.
+	const clips = Array.from(root.querySelectorAll<SVGRectElement>('[data-ring-clip]'));
+	// The belt has no ring.
+	const ringed = SECTIONS.filter((s) => !s.belt);
+	const rings = ringed.map((s) => root.querySelector<SVGEllipseElement>(`[data-ring="${s.id}"]`));
+	/** The belt's layers (SolarSystem.astro), each turned as one; and the transform each last had. */
+	const beltLayers = Array.from(root.querySelectorAll<SVGGElement>('[data-belt-layer]'));
+	const beltDrawn = beltLayers.map(() => '');
 
 	const bodies: Body[] = [];
 	const byElement = new Map<Element, Body>();
@@ -305,6 +316,13 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const of = bodies.find((b) => b.kind === 'planet' && b.el.dataset.body === id);
 		if (spec && of) addBody(el, 'moon', null, { ...spec, of }, spec.size);
 	});
+	// The belt's linked rocks: each goes round with its layer, on a circle in the orbit plane.
+	root.querySelectorAll<HTMLElement>('[data-rock]').forEach((el) => {
+		const spec = LINK_ROCKS[Number(el.dataset.rock)];
+		if (!spec) return;
+		const orbit: Orbit = { a: spec.r, e: 0, w: spec.angle, speed: BELT_LAYERS[spec.layer].speed, phase: 0 };
+		addBody(el, 'rock', orbit, null, spec.size);
+	});
 
 	for (const b of bodies) {
 		save(b.el, 'style');
@@ -321,13 +339,14 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		if (!ring) continue;
 		for (const attr of ['rx', 'ry', 'transform']) save(ring, attr);
 	}
-	if (clip) for (const attr of ['y', 'width', 'height']) save(clip, attr);
+	for (const layer of beltLayers) save(layer, 'transform');
+	for (const clip of clips) for (const attr of ['y', 'width', 'height']) save(clip, attr);
 	save(root, 'style');
 	const satEls = Array.from(root.querySelectorAll<HTMLElement>('[data-sat]'));
 	for (const el of satEls) save(el, 'style');
 	const scene: SystemScene = {
 		sun: bodies.find((b) => b.kind === 'sun')?.at ?? { x: 0, y: 0 },
-		bodies: bodies.filter((b) => b.kind !== 'moon').map((b) => b.at),
+		bodies: bodies.filter((b) => b.kind === 'sun' || b.kind === 'planet').map((b) => b.at),
 		R: 0,
 		tilt: 0,
 	};
@@ -417,7 +436,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		R0 = base.R;
 		if (!userTilted) tilt = tiltTarget = base.tilt;
 		for (const b of bodies) {
-			b.d0 = b.kind === 'moon' ? Math.max(MOON_MIN, b.size * R0) : b.size * R0;
+			b.d0 = b.kind === 'moon' ? Math.max(MOON_MIN, b.size * R0) : b.kind === 'rock' ? Math.max(ROCK_MIN, b.size * R0) : b.size * R0;
 			b.el.style.setProperty('--d', `${round2(b.d0)}px`);
 			b.tx = NaN;
 		}
@@ -425,10 +444,11 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			for (const sat of entrance.sats) sat.el.style.setProperty('--d', `${round2(sat.size * SUN_SIZE * R0)}px`);
 		}
 		for (const svg of svgs) svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-		if (clip) {
-			clip.setAttribute('y', String(round2(baseCy)));
+		for (const clip of clips) {
+			const far = clip.dataset.ringClip === 'back';
+			clip.setAttribute('y', far ? '0' : String(round2(baseCy)));
 			clip.setAttribute('width', String(width));
-			clip.setAttribute('height', String(height));
+			clip.setAttribute('height', String(round2(far ? baseCy : height)));
 		}
 		ringTilt = NaN;
 		measureLabels();
@@ -483,6 +503,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				b.fDepth = k * p.scale;
 				b.fOpacity = o;
 				if (entrance) o *= flight ? flight.planet : ringsShown();
+				// A linked rock looked at comes to the top so its name (its post's title) can be read.
+				if (b.kind === 'rock' && (b === hovered || b === focused)) z = Z_SUN + Z_SPAN + 1;
 			} else if (b.moon) {
 				// Round its planet as the planet is drawn this frame, and at its depth; fading in after the entrance.
 				const of = b.moon.of;
@@ -556,7 +578,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				const lx = round2(min > max ? width / 2 - x : Math.min(max, Math.max(min, x)) - x);
 				// A moon's name that would run off the bottom goes above it instead.
 				const below = b.disc.y1 + LABEL_DROP;
-				const ly = b.kind === 'moon' && below + b.labelH > height - LABEL_PAD ? round2(b.disc.y0 - LABEL_DROP - b.labelH - below) : 0;
+				const ly = (b.kind === 'moon' || b.kind === 'rock') && below + b.labelH > height - LABEL_PAD ? round2(b.disc.y0 - LABEL_DROP - b.labelH - below) : 0;
 				if (sc !== b.ls || lx !== b.lx || ly !== b.ly) {
 					b.label.style.transform = `scale(${round4(1 / sc)}) translate(${lx}px, ${ly}px)`;
 					b.ls = sc;
@@ -577,7 +599,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		if (eTilt !== ringTilt || R !== ringR || ringTurn !== ringRot) {
 			const ringView = { cx: baseCx, cy: baseCy, tilt: eTilt, R };
 			for (let i = 0; i < rings.length; i++) {
-				const ring = ringFor(SECTIONS[i].orbit, ringView, ringTurn);
+				const ring = ringFor(ringed[i].orbit, ringView, ringTurn);
 				rings[i]?.setAttribute('rx', String(ring.rx));
 				rings[i]?.setAttribute('ry', String(ring.ry));
 				rings[i]?.setAttribute('transform', ring.transform);
@@ -585,6 +607,15 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			ringTilt = eTilt;
 			ringR = R;
 			ringRot = ringTurn;
+		}
+		// The belt goes round slowly, each layer at its own pace, turned and tipped as the rings are.
+		const beltView = { cx: baseCx, cy: baseCy, tilt: eTilt, R };
+		for (let i = 0; i < beltLayers.length; i++) {
+			const transform = planeTransform(beltView, beltAngle(i, t, ringTurn));
+			if (transform !== beltDrawn[i]) {
+				beltLayers[i].setAttribute('transform', transform);
+				beltDrawn[i] = transform;
+			}
 		}
 
 		if (entrance) {
@@ -617,17 +648,18 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const lookedAt = (b: Body) => b === hovered || b === focused;
 		for (let i = 0; i < bodies.length; i++) {
 			const b = bodies[i];
-			// A moon's name shows only while it is looked at, and then nothing hides it.
-			if (!b.text || b.kind === 'moon') continue;
+			// A moon's or rock's name shows only while it is looked at, and then nothing hides it.
+			if (!b.text || b.kind === 'moon' || b.kind === 'rock') continue;
 			const spare = b.nameHidden ? LABEL_SPARE : 0;
 			let hide = false;
 			if (!lookedAt(b)) {
 				for (let j = 0; j < bodies.length && !hide; j++) {
 					const o = bodies[j];
 					// Only what is drawn over this name: nearer (on a tie, later in the page), or looked at.
-					if (o === b || (!lookedAt(o) && (o.kind === 'moon' || o.z < b.z || (o.z === b.z && j < i)))) continue;
-					// A moon is too small to hide a name behind; only its own shown name can.
-					hide = (o.kind !== 'moon' && overlaps(b.name, o.disc, spare)) || (!!o.text && !o.nameHidden && overlaps(b.name, o.name, spare));
+					const small = o.kind === 'moon' || o.kind === 'rock';
+					if (o === b || (!lookedAt(o) && (small || o.z < b.z || (o.z === b.z && j < i)))) continue;
+					// A moon or rock is too small to hide a name behind; only its own shown name can.
+					hide = (!small && overlaps(b.name, o.disc, spare)) || (!!o.text && !o.nameHidden && overlaps(b.name, o.name, spare));
 				}
 			}
 			if (hide !== b.nameHidden) {
@@ -924,7 +956,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		'pointerover',
 		(e) => {
 			if (e.pointerType === 'touch' || pointerId !== null) return;
-			const el = (e.target as Element).closest('[data-body], [data-moon]');
+			const el = (e.target as Element).closest('[data-body], [data-moon], [data-rock]');
 			setHover(el ? (byElement.get(el) ?? null) : null);
 		},
 		on,
@@ -941,7 +973,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	root.addEventListener(
 		'focusin',
 		(e) => {
-			const el = (e.target as Element).closest('[data-body], [data-moon]');
+			const el = (e.target as Element).closest('[data-body], [data-moon], [data-rock]');
 			// Only keyboard focus: a mouse press also focuses a link, and that must not slow the system.
 			focused = el && el.matches(':focus-visible') ? (byElement.get(el) ?? null) : null;
 			schedule();

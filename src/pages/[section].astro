@@ -41,7 +41,7 @@ const hiddenPosts = posts.slice(1 + GRID_BATCH);
 			style={`view-transition-name:body-${section.id}`}
 			aria-hidden="true"
 		>
-			<Planet id={section.id} />
+			<Planet id={section.id} cluster />
 		</div>
 		<h1 class="text-3xl font-bold">{section.name}</h1>
 		<p class="text-white/70 mt-2 mb-8">{section.blurb}</p>

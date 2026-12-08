@@ -174,8 +174,8 @@ const { title, description, image, type = 'website', current = null, home = fals
 		const token = ++journey;
 		const fromBody = bodyAt(from);
 		const toBody = bodyAt(to);
-		// A moon on the home page is a link to a post: the camera flies in through the moon.
-		const moon = isHome(from) ? sourceElement?.closest('[data-system] [data-moon]') : null;
+		// A moon or a belt rock on the home page is a link to a post: the camera flies in through it.
+		const moon = isHome(from) ? sourceElement?.closest('[data-system] :is([data-moon], [data-rock])') : null;
 		travel = isHome(from) && (toBody || moon) ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
 		travelBody = isHome(to) ? fromBody : toBody;
 		travelFrom = centreOf(moon ?? focusBody(travelBody));

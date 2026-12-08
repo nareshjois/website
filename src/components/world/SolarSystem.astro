@@ -1,10 +1,24 @@
 ---
 import { getCollection } from 'astro:content';
 import { SECTIONS, SUN, SUN_SIZE, sectionForPost } from '../../sections';
-import { layoutFor, MOON_CLEAR, moonDirection, moonReach, moonZ, orbitAt, project, ringFor, Z_SUN } from '../../world/orbit';
+import { BELT_LAYERS, beltAngle, beltPaths, beltRocks, LINK_ROCKS, pickSeeded } from '../../world/belt';
+import {
+	layoutFor,
+	MOON_CLEAR,
+	moonDirection,
+	moonReach,
+	moonZ,
+	orbitAt,
+	planeTransform,
+	project,
+	ringFor,
+	Z_SPAN,
+	Z_SUN,
+} from '../../world/orbit';
 import LogoSatellites from './art/LogoSatellites.astro';
 import Moon from './art/Moon.astro';
 import Planet from './art/Planet.astro';
+import Rock from './art/Rock.astro';
 import Sun from './art/Sun.astro';
 
 /**
@@ -44,7 +58,30 @@ const planets = SECTIONS.map((section) => {
 	};
 });
 
-const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.orbit, ref, 0) }));
+// The belt (Archive) has no ring: its rocks show where it goes.
+const rings = SECTIONS.filter((section) => !section.belt).map((section) => ({ id: section.id, ...ringFor(section.orbit, ref, 0) }));
+
+// The belt's layers, each drawn once and turned as a whole (system.ts): rocks as non-scaling strokes.
+const layers = BELT_LAYERS.map((_, i) => ({ paths: beltPaths(beltRocks(i)), transform: planeTransform(ref, beltAngle(i, 0, 0)) }));
+/**
+ * The belt halves' stacking: the belt is outside every planet, so its far half is under all of
+ * them (over the far rings) and its near half over all of them (and under a looked-at name).
+ */
+const BELT_Z = Math.round(Z_SPAN * 0.78);
+
+// A few belt rocks link to Archive posts, picked at random but the same every build.
+const belt = SECTIONS.find((section) => section.belt);
+const archived = belt ? posts.filter((post) => sectionForPost(post.data) === belt.id) : [];
+const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
+	const spec = LINK_ROCKS[i];
+	const p = project(spec.angle, spec.r, ref);
+	return {
+		post,
+		look: i,
+		side: p.x < ref.cx ? 'west' : 'east',
+		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--o:${p.opacity.toFixed(3)};--z:${p.z};--size:${spec.size}`,
+	};
+});
 ---
 
 <nav data-system aria-label="Solar system" class="system" style={`--sun-size:${SUN_SIZE}`}>
@@ -72,6 +109,42 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 				/>
 			))
 		}
+	</svg>
+
+	<!-- The belt's far half, behind the sun and every planet. system.ts turns each layer. -->
+	<svg
+		class="rings belt"
+		data-rings
+		data-belt
+		aria-hidden="true"
+		focusable="false"
+		viewBox={`0 0 ${REF_W} ${REF_H}`}
+		preserveAspectRatio="none"
+		style={`z-index:${Z_SUN - BELT_Z}`}
+	>
+		<defs>
+			<clipPath id="belt-back-clip" clipPathUnits="userSpaceOnUse">
+				<rect data-ring-clip="back" x="0" y="0" width={REF_W} height={ref.cy}></rect>
+			</clipPath>
+		</defs>
+		<g clip-path="url(#belt-back-clip)">
+			{
+				layers.map((layer, i) => (
+					<g id={`belt-layer-${i}`} data-belt-layer={i} transform={layer.transform}>
+						{layer.paths.map((path) => (
+							<path
+								d={path.d}
+								fill="none"
+								stroke={path.color}
+								stroke-linecap={path.cap}
+								vector-effect="non-scaling-stroke"
+								style={`stroke-width:calc((var(--R) * 0.6 + 140px) * ${path.width})`}
+							/>
+						))}
+					</g>
+				))
+			}
+		</g>
 	</svg>
 
 	<a
@@ -106,10 +179,37 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 		</g>
 	</svg>
 
+	<!-- The belt's near half, in front of the sun and every planet. -->
+	<svg
+		class="rings belt"
+		data-rings
+		data-belt
+		aria-hidden="true"
+		focusable="false"
+		viewBox={`0 0 ${REF_W} ${REF_H}`}
+		preserveAspectRatio="none"
+		style={`z-index:${Z_SUN + BELT_Z}`}
+	>
+		<defs>
+			<clipPath id="belt-front-clip" clipPathUnits="userSpaceOnUse">
+				<rect data-ring-clip x="0" y={ref.cy} width={REF_W} height={REF_H - ref.cy}></rect>
+			</clipPath>
+		</defs>
+		<g clip-path="url(#belt-front-clip)">
+			{layers.map((_, i) => <use href={`#belt-layer-${i}`} />)}
+		</g>
+	</svg>
+
 	{
 		planets.map(({ section, moons, style }) => (
 			<>
-				<a data-body={section.id} href={section.path} class="body" draggable="false" style={style}>
+				<a
+					data-body={section.id}
+					href={section.path}
+					class:list={['body', { asteroid: section.belt }]}
+					draggable="false"
+					style={style}
+				>
 					<span class="disc" aria-hidden="true">
 						<Planet id={section.id} />
 					</span>
@@ -136,6 +236,26 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 						</span>
 					</a>
 				))}
+				{section.belt &&
+					linkRocks.map(({ post, look, side, style }, i) => (
+						<a
+							data-rock={i}
+							data-side={side}
+							href={`/blog/${post.id}/`}
+							class="body rock"
+							aria-label={post.data.title}
+							draggable="false"
+							style={style}
+						>
+							<span class="rock-hit" aria-hidden="true" />
+							<span class="disc" aria-hidden="true">
+								<Rock look={look} p={`rock-${i}`} />
+							</span>
+							<span class="label" data-label>
+								<span class="label-text">{post.data.title}</span>
+							</span>
+						</a>
+					))}
 			</>
 		))
 	}
@@ -197,6 +317,17 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 	/* Z_SUN (src/world/orbit.ts): over the sun, under every body in front of it. */
 	.rings-front {
 		z-index: 1000;
+	}
+	/* The belt brightens a little while its named asteroid (the Archive link) is looked at. */
+	.belt {
+		transition: filter 0.3s ease;
+	}
+	.system:has([data-body='archive']:is(:hover, :focus-visible)) .belt {
+		filter: brightness(1.45);
+	}
+	/* The named asteroid is a rock, not a ball: its focus ring is a little wider than its box. */
+	.asteroid:focus-visible .disc {
+		outline-offset: 6px;
 	}
 	.system[data-live] .rings {
 		inset: 0;
@@ -266,29 +397,47 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 	.system:not([data-live]) .moon-hit {
 		width: clamp(100%, 2 * (var(--un) * var(--reach) - var(--planet-d) / 2), max(100% + 0.75rem, 2rem));
 	}
-	/* A moon's name is its post's title: shown only while it is hovered or focused, wrapped if long. */
-	.moon .label {
+	/*
+	 * A belt rock that links to an Archive post: a little larger than its neighbours, never under
+	 * 9px across, with a hit area just past its edge (it sits among planets on neighbouring orbits).
+	 */
+	.rock {
+		--d: max(9px, var(--R) * var(--size));
+	}
+	.rock::before {
+		content: none;
+	}
+	.rock-hit {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: max(100% + 0.75rem, 1.75rem);
+		aspect-ratio: 1;
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+	}
+	/* A moon's or a rock's name is its post's title: shown only while it is hovered or focused, wrapped if long. */
+	:is(.moon, .rock) .label {
 		visibility: hidden;
 	}
-	.moon:hover .label,
-	.moon:focus-visible .label {
+	:is(.moon, .rock):is(:hover, :focus-visible) .label {
 		visibility: visible;
 	}
-	/* Looked at, a moon comes to the top so its name can be read (system.ts does the same when live). */
-	.system:not([data-live]) .moon:is(:hover, :focus-visible) {
+	/* Looked at, a moon or rock comes to the top so its name can be read (system.ts does the same when live). */
+	.system:not([data-live]) :is(.moon, .rock):is(:hover, :focus-visible) {
 		z-index: 1501;
 	}
 	/* Without the script nothing keeps a name inside the edges: it runs inwards from its moon, never past the middle. */
-	.system:not([data-live]) .moon[data-side='west'] .label {
+	.system:not([data-live]) :is(.moon, .rock)[data-side='west'] .label {
 		justify-content: flex-start;
 	}
-	.system:not([data-live]) .moon[data-side='east'] .label {
+	.system:not([data-live]) :is(.moon, .rock)[data-side='east'] .label {
 		justify-content: flex-end;
 	}
-	.system:not([data-live]) .moon .label-text {
+	.system:not([data-live]) :is(.moon, .rock) .label-text {
 		max-width: min(15rem, 50vw - 1.5rem);
 	}
-	.moon .label-text {
+	:is(.moon, .rock) .label-text {
 		flex: none;
 		width: max-content;
 		max-width: min(15rem, calc(100vw - 2rem));
