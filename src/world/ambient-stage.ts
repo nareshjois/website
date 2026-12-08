@@ -23,6 +23,8 @@ interface Circle extends Point {
 export interface AmbientOptions {
 	variant: 'full' | 'calm';
 	sun: () => Point;
+	/** The home system's size (R, px: its outermost orbit's reach) and tilt, when there is one. */
+	plane?: () => { R: number; tilt: number } | null;
 	/** Everything to keep clear of, the sun included. Planets' names hang below them. */
 	bodies: () => Circle[];
 	/**
@@ -67,10 +69,17 @@ const UFO_HIT = 36;
 const UFO_CHOICES = 3;
 const FLEE_SPIN = 0.7;
 const FLEE_FOR = 1.1;
-/** Comets' fly-bys: eccentricity (bending the path by about 80 degrees down to 30), closest approach to the sun (fraction of half the screen's diagonal) and size. */
-const COMET_ECC: readonly [number, number] = [1.5, 4];
-const COMET_PERI: readonly [number, number] = [0.3, 0.85];
-const COMET_SIZE: readonly [number, number] = [0.72, 1.12];
+/**
+ * Comets' fly-bys: eccentricity (bending the path by about 90 degrees down to 40), closest approach
+ * to the sun (fraction of R, the outermost orbit: from just outside the sun's glow to the middle
+ * orbits) and size.
+ */
+const COMET_ECC: readonly [number, number] = [1.35, 2.6];
+const COMET_PERI: readonly [number, number] = [0.24, 0.5];
+const COMET_SIZE: readonly [number, number] = [0.55, 0.85];
+/** A comet's pace across the screen, px per second at scale 1, and its shortest pass, s. */
+const COMET_PACE = 240;
+const COMET_MIN_TIME = 6;
 const COMET_TRIES = 24;
 
 const TAU = Math.PI * 2;
@@ -223,34 +232,46 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 	}
 
 	/**
-	 * A comet makes one open pass: a hyperbolic fly-by with the sun at its focus, coming in from
-	 * beyond one edge, swinging past the sun once and leaving beyond another. It moves along the
-	 * curve as Kepler's law has it, quicker near the sun.
+	 * A comet makes one open pass through the system: a hyperbolic fly-by with the sun at its focus,
+	 * coming in from beyond one edge, diving in across the orbits to swing past the sun once (between
+	 * the sun's glow and the middle orbits) and leaving beyond another edge. Its own plane is tipped
+	 * a little less than the planets', and rolled, so passes come from every direction. It moves
+	 * along the curve as Kepler's law has it, quicker near the sun. It is drawn behind everything, so
+	 * passing behind a planet or a name is fine; the swing is wide enough to clear the sun's disc.
 	 */
 	function comet(rand: () => number): Flight | null {
 		const sun = opts.sun();
-		const half = Math.hypot(width, height) / 2;
-		const off = 50 * k;
+		const { R, tilt } = opts.plane?.() ?? { R: Math.min(width * 0.44, (height * 0.4) / 0.36), tilt: 0.36 };
+		const off = 60 * k;
 		const onScreen = (p: Point) => p.x > -off && p.x < width + off && p.y > -off && p.y < height + off;
 		for (let i = 0; i < COMET_TRIES; i++) {
 			const e = lerp(COMET_ECC[0], COMET_ECC[1], rand());
-			const q = half * lerp(COMET_PERI[0], COMET_PERI[1], rand());
-			// Direction from the sun to the closest point, and which way round the comet goes.
+			const q = R * lerp(COMET_PERI[0], COMET_PERI[1], rand());
+			// Direction from the sun to the closest point (in its own plane), and which way round it goes.
 			const w = rand() * TAU;
 			const turn = rand() < 0.5 ? -1 : 1;
+			// Its plane: seen tipped between the planets' tilt and nearly face-on, then rolled a little.
+			const squash = lerp(Math.min(0.9, tilt * 1.4), 0.95, rand());
+			const roll = (rand() - 0.5) * 0.7;
+			const cr = Math.cos(roll);
+			const sr = Math.sin(roll);
 			const size = lerp(COMET_SIZE[0], COMET_SIZE[1], rand());
 			const semiLatus = q * (1 + e);
 			const at = (nu: number): Point => {
 				const r = semiLatus / (1 + e * Math.cos(nu));
 				const a = w + turn * nu;
-				return { x: sun.x + r * Math.cos(a), y: sun.y + r * Math.sin(a) };
+				const px = r * Math.cos(a);
+				const py = r * Math.sin(a) * squash;
+				return { x: sun.x + px * cr - py * sr, y: sun.y + px * sr + py * cr };
 			};
-			// The closest approach is on screen, so the swing is seen.
+			// The swing is seen: the closest approach is well inside the screen.
 			const vertex = at(0);
-			if (vertex.x < width * 0.06 || vertex.x > width * 0.94 || vertex.y < height * 0.06 || vertex.y > height * 0.94) continue;
+			if (vertex.x < width * 0.1 || vertex.x > width * 0.9 || vertex.y < height * 0.1 || vertex.y > height * 0.9) continue;
+			// Seen nearly end-on, the swing would sit on the sun: keep it clear of the sun's disc and glow.
+			if (Math.hypot(vertex.x - sun.x, vertex.y - sun.y) < R * COMET_PERI[0] * 0.85) continue;
 			// Out along each arm until it is off screen; the arms reach to infinity just short of nuMax.
 			const nuMax = Math.acos(-1 / e) - 1e-3;
-			const step = nuMax / 240;
+			const step = nuMax / 300;
 			const leave = (sign: number) => {
 				let nu = 0;
 				while (nu < nuMax && onScreen(at(sign * nu))) nu += step;
@@ -258,6 +279,7 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 			};
 			const nu0 = leave(-1);
 			const nu1 = leave(1);
+			if (Math.abs(nu0) >= nuMax || Math.abs(nu1) >= nuMax) continue;
 			// Mean anomaly runs evenly in time: M = e sinh F - F, with F the hyperbolic anomaly.
 			const ratio = Math.sqrt((e - 1) / (e + 1));
 			const meanOf = (nu: number) => {
@@ -272,18 +294,22 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 			const m0 = meanOf(nu0);
 			const m1 = meanOf(nu1);
 			const path = (u: number) => at(trueOf(lerp(m0, m1, u)));
-			// Checked evenly along the curve, not in time: the quick swing near the sun is where the planets are.
-			if (!clear(samples((u) => at(lerp(nu0, nu1, u)), 32), 18 * k * size)) continue;
-			const diag = half * 2;
+			// Its pace on screen: long crossings take longer, but never dawdle through the middle.
+			const length = samples((u) => at(lerp(nu0, nu1, u)), 48).reduce(
+				(sum, p, n, all) => (n ? sum + Math.hypot(p.x - all[n - 1].x, p.y - all[n - 1].y) : 0),
+				0,
+			);
+			const duration = Math.min(DURATION.comet, Math.max(COMET_MIN_TIME, length / (COMET_PACE * k)));
+			// The event lasts DURATION.comet; a quicker pass is simply over (faded out) before it ends.
 			return {
 				pose(t) {
-					const u = clamp01(t / DURATION.comet);
+					const u = clamp01(t / duration);
 					const p = path(u);
 					const sunNow = opts.sun();
 					const away = Math.atan2(p.y - sunNow.y, p.x - sunNow.x) * DEG;
-					// The tail grows a little nearer the sun.
-					const near = clamp01(1 - Math.hypot(p.x - sunNow.x, p.y - sunNow.y) / (0.6 * diag));
-					return { ...p, angle: away, sx: k * size * (0.8 + 0.45 * near), sy: k * size, opacity: fade(u, 0.06, 0.06) };
+					// The tail is longest at the swing past the sun, short far out.
+					const near = clamp01(1 - Math.hypot(p.x - sunNow.x, p.y - sunNow.y) / (1.1 * R));
+					return { ...p, angle: away, sx: k * size * (0.55 + 0.75 * near), sy: k * size, opacity: fade(u, 0.05, 0.05) };
 				},
 			};
 		}

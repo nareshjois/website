@@ -143,6 +143,9 @@ export interface SystemScene {
 	sun: { x: number; y: number };
 	/** The sun and every planet. */
 	bodies: { x: number; y: number; r: number }[];
+	/** R, px (the outermost orbit's reach), and the orbit plane's tilt, this frame. */
+	R: number;
+	tilt: number;
 }
 
 interface Box {
@@ -325,6 +328,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	const scene: SystemScene = {
 		sun: bodies.find((b) => b.kind === 'sun')?.at ?? { x: 0, y: 0 },
 		bodies: bodies.filter((b) => b.kind !== 'moon').map((b) => b.at),
+		R: 0,
+		tilt: 0,
 	};
 	// The system's place in the viewport, for the scene: measured with the layout, not per frame.
 	let rootX = 0;
@@ -456,6 +461,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		view.cy = baseCy + oy;
 		view.tilt = eTilt;
 		view.R = R;
+		scene.R = R;
+		scene.tilt = eTilt;
 		const k = R / R0;
 
 		for (const b of bodies) {

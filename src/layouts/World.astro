@@ -126,6 +126,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 			variant: full ? 'full' : 'calm',
 			sun: () => scene?.sun ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
 			bodies: () => scene?.bodies ?? [],
+			plane: () => (scene ? { R: scene.R, tilt: scene.tilt } : null),
 			frames: full
 				? (tick) => {
 						onSystemFrame = tick;
