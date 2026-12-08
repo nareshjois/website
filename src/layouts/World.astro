@@ -12,7 +12,7 @@ import type { SectionId } from '../sections';
 interface Props {
 	title: string;
 	description: string;
-	image?: ImageMetadata;
+	image?: ImageMetadata | string;
 	type?: 'website' | 'article';
 	current?: SectionId | 'about' | null;
 	home?: boolean;
@@ -73,6 +73,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 	import { applyMotionAttribute, onMotionChange } from '../world/motion-pref';
 	import { mountAmbient } from '../world/ambient-stage';
 	import { mountSystem, type SystemScene } from '../world/system';
+	import { isWallAt, photoAt, prefilterWall } from '../photos/route';
 
 	/*
 	 * Travelling between pages. The client router swaps <html> attributes for the new page's,
@@ -80,10 +81,11 @@ const { title, description, image, type = 'website', current = null, home = fals
 	 * captured for the view transition.
 	 */
 
-	type Travel = 'in' | 'out' | 'hop' | 'post';
+	type Travel = 'in' | 'out' | 'hop' | 'post' | 'photo';
 
 	const BODY_PATHS = new Map<string, string>([...SECTIONS.map((s) => [s.path, s.id] as const), [SUN.path, SUN.id]]);
-	const bodyAt = (url: URL) => BODY_PATHS.get(url.pathname.replace(/\/+$/, ''));
+	/** The body a page is under; a place's page of photos is under Photos like the wall itself. */
+	const bodyAt = (url: URL) => BODY_PATHS.get(url.pathname.replace(/\/+$/, '')) ?? (isWallAt(url) ? 'photos' : undefined);
 	const isHome = (url: URL) => url.pathname === '/';
 	/** A post's id from its URL (/blog/<year>/<slug>/), or undefined. */
 	const postAt = (url: URL) => /^\/blog\/(\d{4}\/[^/]+)\/?$/.exec(url.pathname)?.[1];
@@ -118,6 +120,29 @@ const { title, description, image, type = 'website', current = null, home = fals
 		return false;
 	}
 	/**
+	 * Into a photo from the wall (or a place's page), or back: the thumb grows into the photo on
+	 * its page and shrinks back into its place (global.css, "Into a photo"). Only the opened thumb
+	 * is named.
+	 */
+	const thumbOf = (id: string) => document.querySelector<HTMLElement>(`[data-photo-thumb="${CSS.escape(id)}"]:not([hidden])`);
+	let returningPhoto: string | undefined;
+	function photoTravel(from: URL, to: URL): boolean {
+		returningPhoto = undefined;
+		const opening = isWallAt(from) ? photoAt(to) : undefined;
+		if (opening) {
+			const thumb = thumbOf(opening);
+			if (!thumb) return false;
+			thumb.dataset.vtActive = '';
+			return true;
+		}
+		const leaving = photoAt(from);
+		if (leaving && isWallAt(to)) {
+			returningPhoto = leaving;
+			return true;
+		}
+		return false;
+	}
+	/**
 	 * The picture at the far end of the move (the post's hero going in, the card's cover coming
 	 * back) is loaded before the new page is shown, so the snapshot is not an empty box. A slow
 	 * picture holds the navigation up at most a little.
@@ -127,15 +152,19 @@ const { title, description, image, type = 'website', current = null, home = fals
 		if (!img || !src) return;
 		img.loading = 'eager';
 		const pre = new Image();
-		if (img.srcset) {
-			pre.srcset = img.srcset;
-			pre.sizes = img.sizes;
+		// In a <picture>, the browser takes the first source it can show (a photo's AVIF).
+		const source = img.parentElement?.tagName === 'PICTURE' ? img.parentElement.querySelector('source') : null;
+		const set = source ?? img;
+		if (set.getAttribute('srcset')) {
+			pre.sizes = set.getAttribute('sizes') ?? '';
+			pre.srcset = set.getAttribute('srcset')!;
 		}
 		pre.src = src;
 		return Promise.race([pre.decode().catch(() => {}), new Promise((done) => setTimeout(done, 500))]);
 	}
 	function clearPostTravel() {
-		for (const card of document.querySelectorAll<HTMLElement>('[data-post-card][data-vt-active]')) delete card.dataset.vtActive;
+		for (const card of document.querySelectorAll<HTMLElement>(':is([data-post-card], [data-photo-thumb])[data-vt-active]'))
+			delete card.dataset.vtActive;
 	}
 
 	let system: { root: HTMLElement; cleanup: () => void } | null = null;
@@ -244,6 +273,17 @@ const { title, description, image, type = 'website', current = null, home = fals
 					: prep.newDocument.querySelector<HTMLImageElement>('.post-head .vt-cover img');
 				await primeImage(img);
 			};
+		} else if (!travel && morph && photoTravel(from, to)) {
+			travel = 'photo';
+			const load = prep.loader;
+			const back = returningPhoto;
+			prep.loader = async () => {
+				await load();
+				const img = back
+					? prep.newDocument.querySelector<HTMLImageElement>(`[data-photo-thumb="${CSS.escape(back)}"] img`)
+					: prep.newDocument.querySelector<HTMLImageElement>('.photo-frame img');
+				await primeImage(img);
+			};
 		}
 		travelBody = isHome(to) ? fromBody : toBody;
 		travelFrom = centreOf(moon ?? focusBody(travelBody));
@@ -278,8 +318,20 @@ const { title, description, image, type = 'website', current = null, home = fals
 		applyMotionAttribute();
 		syncSystem();
 		rememberBody();
+		prefilterWall();
 		const html = document.documentElement;
 		if (!travel) return;
+		if (travel === 'photo') {
+			html.dataset.travel = travel;
+			// Back on the wall: the thumb the photo shrinks into, brought into view if the wall opened elsewhere.
+			const thumb = returningPhoto ? thumbOf(returningPhoto) : null;
+			if (thumb) {
+				thumb.dataset.vtActive = '';
+				const r = thumb.getBoundingClientRect();
+				if (r.bottom < 0 || r.top > window.innerHeight) thumb.scrollIntoView({ block: 'center', behavior: 'instant' });
+			}
+			return;
+		}
 		if (travel === 'post') {
 			html.dataset.travel = travel;
 			// Back in the list: the card the post shrinks into, brought into view if the list opened elsewhere (the dock link opens it at the top).

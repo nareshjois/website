@@ -352,7 +352,8 @@ html[data-travel] [data-system] [data-label] {
 /* Behind the snapshots while they move, the same sky as the page (Sky.astro), not the bare canvas. */
 html[data-travel='in']::view-transition,
 html[data-travel='out']::view-transition,
-html[data-travel='post']::view-transition {
+html[data-travel='post']::view-transition,
+html[data-travel='photo']::view-transition {
   background: var(--sky-gradient);
 }
 /* The snapshots move apart here, so blending them (plus-lighter) would brighten where they overlap. */
@@ -361,7 +362,9 @@ html[data-travel='in']::view-transition-new(root),
 html[data-travel='out']::view-transition-old(root),
 html[data-travel='out']::view-transition-new(root),
 html[data-travel='post']::view-transition-old(root),
-html[data-travel='post']::view-transition-new(root) {
+html[data-travel='post']::view-transition-new(root),
+html[data-travel='photo']::view-transition-old(root),
+html[data-travel='photo']::view-transition-new(root) {
   mix-blend-mode: normal;
 }
 
@@ -488,6 +491,53 @@ html[data-travel='post']::view-transition-old(.post-title) {
 }
 html[data-travel='post']::view-transition-new(.post-title) {
   animation: travel-fade-in calc(var(--post-time) * 0.6) ease calc(var(--post-time) * 0.4) both;
+}
+
+/*
+  Into a photo, and back: the opened thumb on the wall grows into the photo on its page, and
+  shrinks back into its place (World.astro marks the one thumb, data-vt-active, and sets
+  data-travel='photo'; the photo's page always marks its own). Both keep the photo's shape, so
+  the box only scales. With motion off, nothing is named: a plain fade.
+*/
+:root {
+  --photo-time: 420ms;
+}
+@supports (view-transition-class: a) {
+  html[data-motion='on'][data-travel='photo'] [data-vt-active].vt-photo {
+    view-transition-name: var(--vt-photo);
+    view-transition-class: photo;
+  }
+}
+html[data-travel='photo']::view-transition-group(*) {
+  animation-duration: var(--photo-time);
+  animation-timing-function: var(--post-ease);
+}
+html[data-travel='photo']::view-transition-old(root) {
+  animation: travel-fade-out calc(var(--photo-time) * 0.5) ease both;
+}
+html[data-travel='photo']::view-transition-new(root) {
+  animation: travel-fade-in calc(var(--photo-time) * 0.55) ease calc(var(--photo-time) * 0.25) both;
+}
+html[data-travel='photo']::view-transition-group(.photo) {
+  overflow: clip;
+  border-radius: 0.5rem;
+}
+/* The same picture at two sizes: the sharper one simply comes in over the other. */
+html[data-travel='photo']::view-transition-old(.photo),
+html[data-travel='photo']::view-transition-new(.photo) {
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: normal;
+}
+html[data-travel='photo']::view-transition-old(.photo) {
+  animation: none;
+}
+html[data-travel='photo']::view-transition-new(.photo) {
+  animation: travel-fade-in calc(var(--photo-time) * 0.4) ease both;
+}
+/* A photo left for a wall that does not show its thumb (another place chosen): it just fades. */
+html[data-travel='photo']::view-transition-old(.photo):only-child {
+  animation: travel-fade-out calc(var(--photo-time) * 0.6) ease both;
 }
 
 /* Animations off or reduced motion: no fly-in, every change is a short cross-fade. */
