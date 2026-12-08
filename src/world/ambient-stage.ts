@@ -67,6 +67,11 @@ const UFO_HIT = 36;
 const UFO_CHOICES = 3;
 const FLEE_SPIN = 0.7;
 const FLEE_FOR = 1.1;
+/** Comets' fly-bys: eccentricity (bending the path by about 80 degrees down to 30), closest approach to the sun (fraction of half the screen's diagonal) and size. */
+const COMET_ECC: readonly [number, number] = [1.5, 4];
+const COMET_PERI: readonly [number, number] = [0.3, 0.85];
+const COMET_SIZE: readonly [number, number] = [0.72, 1.12];
+const COMET_TRIES = 24;
 
 const TAU = Math.PI * 2;
 const DEG = 180 / Math.PI;
@@ -88,11 +93,6 @@ function seeded(seed: number) {
 		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
-}
-
-function quad(p0: Point, c: Point, p1: Point, u: number): Point {
-	const v = 1 - u;
-	return { x: v * v * p0.x + 2 * v * u * c.x + u * u * p1.x, y: v * v * p0.y + 2 * v * u * c.y + u * u * p1.y };
 }
 
 interface Pose {
@@ -222,44 +222,67 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 		return null;
 	}
 
+	/**
+	 * A comet makes one open pass: a hyperbolic fly-by with the sun at its focus, coming in from
+	 * beyond one edge, swinging past the sun once and leaving beyond another. It moves along the
+	 * curve as Kepler's law has it, quicker near the sun.
+	 */
 	function comet(rand: () => number): Flight | null {
-		const off = 0.1;
-		for (let i = 0; i < TRIES; i++) {
-			const family = rand();
-			let p0: Point;
-			let p1: Point;
-			let bulge: number;
-			if (family < 0.45) {
-				// Across the top.
-				p0 = { x: -off * width, y: height * (0.02 + rand() * 0.3) };
-				p1 = { x: (1 + off) * width, y: height * (0.02 + rand() * 0.3) };
-				bulge = height * (rand() * 0.24 - 0.12);
-			} else if (family < 0.75) {
-				// Across the bottom.
-				p0 = { x: -off * width, y: height * (0.7 + rand() * 0.28) };
-				p1 = { x: (1 + off) * width, y: height * (0.7 + rand() * 0.28) };
-				bulge = height * (rand() * 0.2 - 0.1);
-			} else {
-				// From the top edge down to a side.
-				p0 = { x: width * (0.15 + rand() * 0.7), y: -off * height };
-				const right = rand() < 0.5;
-				p1 = { x: right ? (1 + off) * width : -off * width, y: height * (0.1 + rand() * 0.5) };
-				bulge = height * (0.05 + rand() * 0.12);
-			}
-			if (rand() < 0.5) [p0, p1] = [p1, p0];
-			const c = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 - bulge };
-			const at = (u: number) => quad(p0, c, p1, u);
-			if (!clear(samples(at, 24), 18 * k)) continue;
-			const diag = Math.hypot(width, height);
+		const sun = opts.sun();
+		const half = Math.hypot(width, height) / 2;
+		const off = 50 * k;
+		const onScreen = (p: Point) => p.x > -off && p.x < width + off && p.y > -off && p.y < height + off;
+		for (let i = 0; i < COMET_TRIES; i++) {
+			const e = lerp(COMET_ECC[0], COMET_ECC[1], rand());
+			const q = half * lerp(COMET_PERI[0], COMET_PERI[1], rand());
+			// Direction from the sun to the closest point, and which way round the comet goes.
+			const w = rand() * TAU;
+			const turn = rand() < 0.5 ? -1 : 1;
+			const size = lerp(COMET_SIZE[0], COMET_SIZE[1], rand());
+			const semiLatus = q * (1 + e);
+			const at = (nu: number): Point => {
+				const r = semiLatus / (1 + e * Math.cos(nu));
+				const a = w + turn * nu;
+				return { x: sun.x + r * Math.cos(a), y: sun.y + r * Math.sin(a) };
+			};
+			// The closest approach is on screen, so the swing is seen.
+			const vertex = at(0);
+			if (vertex.x < width * 0.06 || vertex.x > width * 0.94 || vertex.y < height * 0.06 || vertex.y > height * 0.94) continue;
+			// Out along each arm until it is off screen; the arms reach to infinity just short of nuMax.
+			const nuMax = Math.acos(-1 / e) - 1e-3;
+			const step = nuMax / 240;
+			const leave = (sign: number) => {
+				let nu = 0;
+				while (nu < nuMax && onScreen(at(sign * nu))) nu += step;
+				return sign * Math.min(nu, nuMax);
+			};
+			const nu0 = leave(-1);
+			const nu1 = leave(1);
+			// Mean anomaly runs evenly in time: M = e sinh F - F, with F the hyperbolic anomaly.
+			const ratio = Math.sqrt((e - 1) / (e + 1));
+			const meanOf = (nu: number) => {
+				const F = 2 * Math.atanh(ratio * Math.tan(nu / 2));
+				return e * Math.sinh(F) - F;
+			};
+			const trueOf = (m: number) => {
+				let F = Math.asinh(m / e);
+				for (let n = 0; n < 8; n++) F -= (e * Math.sinh(F) - F - m) / (e * Math.cosh(F) - 1);
+				return 2 * Math.atan(Math.tanh(F / 2) / ratio);
+			};
+			const m0 = meanOf(nu0);
+			const m1 = meanOf(nu1);
+			const path = (u: number) => at(trueOf(lerp(m0, m1, u)));
+			if (!clear(samples(path, 24), 18 * k * size)) continue;
+			const diag = half * 2;
 			return {
 				pose(t) {
 					const u = clamp01(t / DURATION.comet);
-					const p = at(u);
-					const sun = opts.sun();
-					const away = Math.atan2(p.y - sun.y, p.x - sun.x) * DEG;
+					const p = path(u);
+					const sunNow = opts.sun();
+					const away = Math.atan2(p.y - sunNow.y, p.x - sunNow.x) * DEG;
 					// The tail grows a little nearer the sun.
-					const near = clamp01(1 - Math.hypot(p.x - sun.x, p.y - sun.y) / (0.75 * diag));
-					return { ...p, angle: away, sx: k * (0.85 + 0.35 * near), sy: k, opacity: fade(u, 0.06, 0.06) };
+					const near = clamp01(1 - Math.hypot(p.x - sunNow.x, p.y - sunNow.y) / (0.6 * diag));
+					return { ...p, angle: away, sx: k * size * (0.8 + 0.45 * near), sy: k * size, opacity: fade(u, 0.06, 0.06) };
 				},
 			};
 		}
