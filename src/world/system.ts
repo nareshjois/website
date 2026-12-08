@@ -35,6 +35,8 @@ const ENTRANCE_ATTR = 'data-entrance';
 
 /** Just under the CSS fallback delay (SolarSystem.astro): after it the settled system is already showing. */
 const ENTRANCE_TOO_LATE_MS = 2800;
+/** With no frame moving the entrance on for this long, it ends (system.ts guardEntrance). */
+const ENTRANCE_STALL_MS = 2500;
 /** The CSS fallback's fade (SolarSystem.astro), left to finish if the script is late. */
 const FALLBACK_ANIMATIONS = ['entrance-fallback'];
 /** The entrance's dust, gathering specks and the sun's flash: their colours (from the sky's palette). */
@@ -880,15 +882,18 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	}
 
 	/**
-	 * A safety net: should the loop stop mid-entrance (a frame throws, or frames never come while
-	 * the page says it is visible), the system still ends up shown and pressable. Restarted from
-	 * where the entrance is whenever the page becomes visible again.
+	 * A safety net: should the loop stall mid-entrance (a frame throws, or frames never come while
+	 * the page says it is visible) for ENTRANCE_STALL_MS, the system still ends up shown and
+	 * pressable. Frames that move the entrance on keep putting it off (frame()), so a slow device
+	 * still sees the whole entrance; armed afresh whenever the page becomes visible again.
 	 */
 	let entranceGuard = 0;
+	let guardArmedAt = 0;
 	function guardEntrance() {
 		clearTimeout(entranceGuard);
 		if (!entrance || !pageVisible) return;
-		entranceGuard = window.setTimeout(endEntrance, (entrance.length - entrance.time + 2) * 1000);
+		guardArmedAt = performance.now();
+		entranceGuard = window.setTimeout(endEntrance, ENTRANCE_STALL_MS);
 	}
 
 	// Any press or key skips the entrance to the settled, running system; the press itself goes on
@@ -916,6 +921,9 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 
 		if (entrance) {
 			entrance.time += dt;
+			// The safety net only catches a stalled loop: each frame that moves the entrance on (re-armed
+			// at most every half second) puts it off again, however slow the device.
+			if (dt > 0 && performance.now() - guardArmedAt > 500) guardEntrance();
 			if (entrance.time >= entrance.length) endEntrance();
 		}
 		if (motion) {
@@ -1220,6 +1228,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		if (entrance) {
 			for (const sp of entrance.specks) sp.el.remove();
 			entrance.flare?.remove();
+			// `inert` is a property, not a saved attribute: clear it on any body still hidden.
+			for (const b of bodies) b.el.inert = false;
 		}
 		entrance = null;
 		clearTimeout(entranceGuard);
