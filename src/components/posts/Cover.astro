@@ -14,12 +14,14 @@ interface Props {
 	image?: ImageMetadata;
 	width: number;
 	eager?: boolean;
+	/** Fetch first: the page's main picture (a list's featured card, a post's hero). */
+	priority?: boolean;
 	class?: string;
 	/** Inline style for the box: the transition name's custom property. */
 	style?: string;
 }
 
-const { id, palette, image, width, eager = false, class: className, style } = Astro.props;
+const { id, palette, image, width, eager = false, priority = false, class: className, style } = Astro.props;
 const generated = image ? null : coverArt(id, palette);
 ---
 
@@ -34,7 +36,7 @@ const generated = image ? null : coverArt(id, palette);
 				fit="cover"
 				loading={eager ? 'eager' : 'lazy'}
 				decoding="async"
-				fetchpriority={eager ? 'high' : undefined}
+				fetchpriority={priority ? 'high' : undefined}
 			/>
 		) : (
 			<svg
@@ -53,7 +55,7 @@ const generated = image ? null : coverArt(id, palette);
 	.post-cover {
 		position: relative;
 		overflow: hidden;
-		background: var(--deep);
+		background: var(--sec-deep);
 	}
 	.post-cover :global(img),
 	.post-cover svg {

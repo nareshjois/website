@@ -14,3 +14,6 @@ export const titleName = (id: string) => `post-title-${ident(id)}`;
 
 /** The style attribute carrying both names, for a card or a post header. */
 export const transitionVars = (id: string) => `--vt-cover:${coverName(id)};--vt-title:${titleName(id)}`;
+
+/** The id of a card's title, which names the card's link (aria-labelledby). */
+export const titleId = (id: string) => `card-${ident(id)}`;

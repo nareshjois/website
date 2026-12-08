@@ -231,7 +231,9 @@ const { title, description, image, type = 'website', current = null, home = fals
 		const moon = isHome(from) ? sourceElement?.closest('[data-system] :is([data-moon], [data-rock])') : null;
 		clearPostTravel();
 		travel = isHome(from) && (toBody || moon) ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
-		if (!travel && postTravel(from, to)) {
+		// Only when the move can be drawn: motion on, and transition classes supported (global.css); otherwise a plain, immediate fade.
+		const morph = document.documentElement.dataset.motion === 'on' && CSS.supports('view-transition-class', 'a');
+		if (!travel && morph && postTravel(from, to)) {
 			travel = 'post';
 			const load = prep.loader;
 			const back = returningPost;

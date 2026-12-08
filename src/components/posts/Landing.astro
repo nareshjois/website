@@ -75,16 +75,16 @@ const countText = count === 0 ? 'Nothing here yet' : `${count} ${count === 1 ? '
 		border-radius: 50%;
 	}
 	.halo span:nth-child(1) {
-		background: color-mix(in srgb, var(--base) 12%, transparent);
+		background: color-mix(in srgb, var(--sec-base) 12%, transparent);
 	}
 	.halo span:nth-child(2) {
 		inset: 14%;
-		background: color-mix(in srgb, var(--base) 18%, transparent);
+		background: color-mix(in srgb, var(--sec-base) 18%, transparent);
 	}
 	.halo span:nth-child(3) {
 		inset: -10%;
 		background: none;
-		border: 2px dashed color-mix(in srgb, var(--accent) 30%, transparent);
+		border: 2px dashed color-mix(in srgb, var(--sec-accent) 30%, transparent);
 	}
 	.landing-text {
 		display: flex;
@@ -96,8 +96,8 @@ const countText = count === 0 ? 'Nothing here yet' : `${count} ${count === 1 ? '
 		align-self: flex-start;
 		padding: 0.125rem 0.75rem;
 		border-radius: 9999px;
-		background: var(--accent);
-		color: var(--deep);
+		background: var(--sec-accent);
+		color: var(--sec-deep);
 		font-size: 0.8125rem;
 		font-weight: 700;
 		letter-spacing: 0.06em;
@@ -110,7 +110,7 @@ const countText = count === 0 ? 'Nothing here yet' : `${count} ${count === 1 ? '
 		letter-spacing: -0.01em;
 	}
 	.landing-blurb {
-		color: var(--accent);
+		color: var(--sec-accent);
 		font-size: 1.25rem;
 	}
 	.plain {

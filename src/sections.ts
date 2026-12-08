@@ -47,9 +47,9 @@ export const NEUTRAL_PALETTE: Palette = {
 	panel: '#1e1347',
 };
 
-/** The palette as CSS custom properties, for a page's or card's style attribute. */
+/** The palette as CSS custom properties (--sec-*, clear of the theme's own --accent and the like), for a page's style attribute. */
 export function paletteStyle(p: Palette): string {
-	return `--accent:${p.accent};--base:${p.base};--mid:${p.mid};--pop:${p.pop};--deep:${p.deep};--panel:${p.panel}`;
+	return `--sec-accent:${p.accent};--sec-base:${p.base};--sec-mid:${p.mid};--sec-pop:${p.pop};--sec-deep:${p.deep};--sec-panel:${p.panel}`;
 }
 
 export interface Moon extends MoonOrbit {
