@@ -1,0 +1,65 @@
+---
+import type { ImageMetadata } from 'astro';
+import { Image } from 'astro:assets';
+import { coverArt } from '../../posts/cover';
+import type { Palette } from '../../sections';
+
+/**
+ * A post's cover: its hero image, cropped to the box, or else its illustrated cover (src/posts/cover.ts).
+ * The box's shape comes from the caller (`class`); the image is sized for `width` and lazy unless `eager`.
+ */
+interface Props {
+	id: string;
+	palette: Palette;
+	image?: ImageMetadata;
+	width: number;
+	eager?: boolean;
+	class?: string;
+	/** Inline style for the box: the transition name's custom property. */
+	style?: string;
+}
+
+const { id, palette, image, width, eager = false, class: className, style } = Astro.props;
+const generated = image ? null : coverArt(id, palette);
+---
+
+<div class:list={['post-cover', className]} style={style} data-cover>
+	{
+		image ? (
+			<Image
+				src={image}
+				alt=""
+				width={width}
+				height={Math.round(width / 2)}
+				fit="cover"
+				loading={eager ? 'eager' : 'lazy'}
+				decoding="async"
+				fetchpriority={eager ? 'high' : undefined}
+			/>
+		) : (
+			<svg
+				viewBox="0 0 200 100"
+				preserveAspectRatio="xMidYMid slice"
+				aria-hidden="true"
+				focusable="false"
+				style={`background:${generated!.bg}`}
+				set:html={generated!.art}
+			/>
+		)
+	}
+</div>
+
+<style>
+	.post-cover {
+		position: relative;
+		overflow: hidden;
+		background: var(--deep);
+	}
+	.post-cover :global(img),
+	.post-cover svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+</style>

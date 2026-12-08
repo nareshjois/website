@@ -1,0 +1,125 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import PostCard from './PostCard.astro';
+import type { Palette } from '../../sections';
+
+/**
+ * A list page's posts, newest first, every one rendered here as a plain link: the newest as a
+ * wide card, then the rest in a grid under a quiet marker for each year (or stretch of quiet
+ * years). With no posts, the `empty` slot is shown instead.
+ */
+interface Props {
+	posts: CollectionEntry<'blog'>[];
+	palette: Palette;
+}
+
+const { posts, palette } = Astro.props;
+const [featured, ...rest] = posts;
+
+/**
+ * The rest grouped by year, newest first. A quiet stretch of years is gathered into one group
+ * ("2019–2021") until it holds a row's worth of posts, so a sparse section is not a column of
+ * lone cards; the oldest stretch joins the group before it if it is still short.
+ */
+const ROW = 3;
+const byYear = new Map<number, CollectionEntry<'blog'>[]>();
+for (const post of rest) {
+	const year = post.data.pubDate.getUTCFullYear();
+	byYear.set(year, [...(byYear.get(year) ?? []), post]);
+}
+const groups: { from: number; to: number; posts: CollectionEntry<'blog'>[] }[] = [];
+let open: (typeof groups)[number] | null = null;
+for (const [year, list] of byYear) {
+	if (!open) {
+		open = { from: year, to: year, posts: [] };
+		groups.push(open);
+	}
+	open.from = year;
+	open.posts.push(...list);
+	if (open.posts.length >= ROW) open = null;
+}
+if (groups.length > 1 && groups.at(-1)!.posts.length < ROW) {
+	const last = groups.pop()!;
+	groups.at(-1)!.from = last.from;
+	groups.at(-1)!.posts.push(...last.posts);
+}
+const label = (g: (typeof groups)[number]) => (g.from === g.to ? `${g.to}` : `${g.from}–${g.to}`);
+/** The first row loads eagerly (the featured card and the grid's first three); the rest as they come into view. */
+const EAGER = 3;
+---
+
+{
+	featured ? (
+		<div class="post-list">
+			<PostCard post={featured} palette={palette} featured eager />
+			{groups.map((group, g) => (
+				<section class="year" aria-labelledby={`year-${group.to}`}>
+					<h2 class="year-mark" id={`year-${group.to}`}>
+						<span>{label(group)}</span>
+						<span class="year-count">
+							{`${group.posts.length} ${group.posts.length === 1 ? 'post' : 'posts'}`}
+						</span>
+					</h2>
+					<ul class="post-grid" role="list">
+						{group.posts.map((post, i) => (
+							<li>
+								<PostCard post={post} palette={palette} eager={g === 0 && i < EAGER} />
+							</li>
+						))}
+					</ul>
+				</section>
+			))}
+		</div>
+	) : (
+		<slot name="empty" />
+	)
+}
+
+<style>
+	.post-list {
+		display: flex;
+		flex-direction: column;
+		gap: 2.5rem;
+		width: 100%;
+	}
+	.year {
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+	}
+	.year-mark {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		color: var(--accent);
+		font-size: 1rem;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+	}
+	.year-mark::after {
+		content: '';
+		flex: 1;
+		height: 2px;
+		border-radius: 1px;
+		background: color-mix(in srgb, var(--accent) 22%, transparent);
+	}
+	.year-count {
+		color: rgb(255 255 255 / 0.7);
+		font-size: 0.8125rem;
+		font-weight: 400;
+		letter-spacing: 0.02em;
+	}
+	.post-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+		gap: 1.5rem 1.25rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	@media (max-width: 639px) {
+		.post-grid {
+			grid-template-columns: 1fr;
+		}
+	}
+</style>

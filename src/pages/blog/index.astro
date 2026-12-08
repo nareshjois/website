@@ -1,51 +1,17 @@
 ---
 import { getCollection } from 'astro:content';
-import BlogPostsGrid, { BATCH_SIZE as GRID_BATCH } from '../../components/BlogPostsGrid';
 import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
+import Landing from '../../components/posts/Landing.astro';
+import PostList from '../../components/posts/PostList.astro';
 import World from '../../layouts/World.astro';
+import { NEUTRAL_PALETTE, paletteStyle } from '../../sections';
 
-const posts = (await getCollection('blog')).sort(
-	(a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
-);
-
-const serializedPosts = posts.map((post) => ({
-	id: post.id,
-	title: post.data.title,
-	description: post.data.description,
-	pubDate: post.data.pubDate.toISOString(),
-	heroImage: post.data.heroImage
-		? {
-				src: post.data.heroImage.src,
-				width: post.data.heroImage.width,
-				height: post.data.heroImage.height,
-			}
-		: null,
-}));
-// BlogPostsGrid renders the featured post and its first batch on the server; the rest load as you scroll, so without JavaScript they are listed below.
-const hiddenPosts = posts.slice(1 + GRID_BATCH);
+const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 ---
 
 <World title={`Blog : ${SITE_TITLE}`} description={SITE_DESCRIPTION} current={null}>
-	<div class="flex flex-col items-center mx-auto">
-		<h1 class="text-2xl font-bold text-white mb-6">All posts</h1>
-		<BlogPostsGrid client:load posts={serializedPosts} />
-		{
-			hiddenPosts.length > 0 && (
-				<noscript class="mt-8 block w-full max-w-5xl">
-					<ul class="w-full divide-y divide-white/10 rounded-xl border border-white/10 bg-[rgb(14_10_40/0.72)] text-white">
-						{hiddenPosts.map((post) => (
-							<li class="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-2">
-								<a href={`/blog/${post.id}/`} class="underline">
-									{post.data.title}
-								</a>
-								<time class="text-sm text-white/70" datetime={post.data.pubDate.toISOString()}>
-									{post.data.pubDate.toLocaleDateString('en-us', { year: 'numeric', month: 'short', day: 'numeric' })}
-								</time>
-							</li>
-						))}
-					</ul>
-				</noscript>
-			)
-		}
+	<div class="list-page" style={paletteStyle(NEUTRAL_PALETTE)}>
+		<Landing title="All posts" blurb="Every world's writing in one place, newest first" count={posts.length} />
+		<PostList posts={posts} palette={NEUTRAL_PALETTE} />
 	</div>
 </World>

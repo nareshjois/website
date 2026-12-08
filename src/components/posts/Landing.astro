@@ -1,0 +1,147 @@
+---
+import Planet from '../world/art/Planet.astro';
+import type { Section } from '../../sections';
+
+/**
+ * The head of a list page: for a section, its planet hanging large beside the name, with its
+ * blurb and post count, as if you had just arrived there. The planet is the header sphere the
+ * home system's planet grows into (body-<id>, World.astro and global.css); the rings and glow
+ * round it are part of the page and open out with it.
+ * Without a section (/blog), just the title, blurb and count.
+ */
+interface Props {
+	title: string;
+	blurb: string;
+	count: number;
+	section?: Section;
+}
+
+const { title, blurb, count, section } = Astro.props;
+const countText = count === 0 ? 'Nothing here yet' : `${count} ${count === 1 ? 'post' : 'posts'}`;
+---
+
+<header class:list={['landing', { plain: !section }]}>
+	{
+		section && (
+			<div class="landing-planet">
+				<span class="halo" aria-hidden="true">
+					<span />
+					<span />
+					<span />
+				</span>
+				<div
+					data-header-sphere={section.id}
+					class="header-sphere landing-sphere"
+					style={`view-transition-name:body-${section.id}`}
+					aria-hidden="true"
+				>
+					<Planet id={section.id} cluster />
+				</div>
+			</div>
+		)
+	}
+	<div class="landing-text">
+		<p class="landing-count">{countText}</p>
+		<h1 class="landing-title">{title}</h1>
+		<p class="landing-blurb">{blurb}</p>
+	</div>
+</header>
+
+<style>
+	.landing {
+		display: flex;
+		align-items: center;
+		gap: 2.5rem;
+		padding: 1.5rem 0 3rem;
+		color: #fff;
+	}
+	.landing-planet {
+		position: relative;
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 15rem;
+		height: 15rem;
+	}
+	.landing-sphere {
+		--d: 9.5rem;
+		position: relative;
+	}
+	/* Rings of the planet's light round it: flat bands, brightest nearest the planet. */
+	.halo,
+	.halo span {
+		position: absolute;
+		inset: 0;
+		border-radius: 50%;
+	}
+	.halo span:nth-child(1) {
+		background: color-mix(in srgb, var(--base) 12%, transparent);
+	}
+	.halo span:nth-child(2) {
+		inset: 14%;
+		background: color-mix(in srgb, var(--base) 18%, transparent);
+	}
+	.halo span:nth-child(3) {
+		inset: -10%;
+		background: none;
+		border: 2px dashed color-mix(in srgb, var(--accent) 30%, transparent);
+	}
+	.landing-text {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		min-width: 0;
+	}
+	.landing-count {
+		align-self: flex-start;
+		padding: 0.125rem 0.75rem;
+		border-radius: 9999px;
+		background: var(--accent);
+		color: var(--deep);
+		font-size: 0.8125rem;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+	.landing-title {
+		font-size: 4rem;
+		line-height: 1;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+	}
+	.landing-blurb {
+		color: var(--accent);
+		font-size: 1.25rem;
+	}
+	.plain {
+		padding-top: 2.5rem;
+	}
+
+	@media (max-width: 639px) {
+		.landing {
+			flex-direction: column;
+			gap: 1rem;
+			padding: 0.5rem 0 2rem;
+			text-align: center;
+		}
+		.landing-planet {
+			width: 10rem;
+			height: 10rem;
+		}
+		.landing-sphere {
+			--d: 6.5rem;
+		}
+		.landing-text {
+			align-items: center;
+		}
+		.landing-count {
+			align-self: center;
+		}
+		.landing-title {
+			font-size: 2.75rem;
+		}
+		.landing-blurb {
+			font-size: 1.0625rem;
+		}
+	}
+</style>

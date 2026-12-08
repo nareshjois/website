@@ -1,10 +1,11 @@
 ---
 import { getCollection } from 'astro:content';
-import BlogPostsGrid, { BATCH_SIZE as GRID_BATCH } from '../components/BlogPostsGrid';
 import { SITE_TITLE } from '../consts';
-import Planet from '../components/world/art/Planet.astro';
+import Cover from '../components/posts/Cover.astro';
+import Landing from '../components/posts/Landing.astro';
+import PostList from '../components/posts/PostList.astro';
 import World from '../layouts/World.astro';
-import { SECTIONS, sectionForPost } from '../sections';
+import { SECTIONS, paletteStyle, sectionForPost } from '../sections';
 
 export function getStaticPaths() {
 	return SECTIONS.map((section) => ({ params: { section: section.id }, props: { section } }));
@@ -15,60 +16,20 @@ const { section } = Astro.props;
 const posts = (await getCollection('blog'))
 	.filter((post) => sectionForPost(post.data) === section.id)
 	.sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
-
-const serializedPosts = posts.map((post) => ({
-	id: post.id,
-	title: post.data.title,
-	description: post.data.description,
-	pubDate: post.data.pubDate.toISOString(),
-	heroImage: post.data.heroImage
-		? {
-				src: post.data.heroImage.src,
-				width: post.data.heroImage.width,
-				height: post.data.heroImage.height,
-			}
-		: null,
-}));
-// BlogPostsGrid renders the featured post and its first batch on the server; the rest load as you scroll, so without JavaScript they are listed below.
-const hiddenPosts = posts.slice(1 + GRID_BATCH);
 ---
 
 <World title={`${section.name} : ${SITE_TITLE}`} description={section.blurb} current={section.id}>
-	<div class="flex flex-col items-center mx-auto pb-4 text-white">
-		<div
-			data-header-sphere={section.id}
-			class="header-sphere mb-4"
-			style={`view-transition-name:body-${section.id}`}
-			aria-hidden="true"
-		>
-			<Planet id={section.id} cluster />
-		</div>
-		<h1 class="text-3xl font-bold">{section.name}</h1>
-		<p class="text-white/70 mt-2 mb-8">{section.blurb}</p>
-		{
-			section.id === 'photos' ? (
-				<p>Photos are coming soon.</p>
-			) : (
-				<BlogPostsGrid client:load posts={serializedPosts} />
-			)
-		}
-		{
-			section.id !== 'photos' && hiddenPosts.length > 0 && (
-				<noscript class="mt-8 block w-full max-w-5xl">
-					<ul class="w-full divide-y divide-white/10 rounded-xl border border-white/10 bg-[rgb(14_10_40/0.72)] text-white">
-						{hiddenPosts.map((post) => (
-							<li class="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-2">
-								<a href={`/blog/${post.id}/`} class="underline">
-									{post.data.title}
-								</a>
-								<time class="text-sm text-white/70" datetime={post.data.pubDate.toISOString()}>
-									{post.data.pubDate.toLocaleDateString('en-us', { year: 'numeric', month: 'short', day: 'numeric' })}
-								</time>
-							</li>
-						))}
-					</ul>
-				</noscript>
-			)
-		}
+	<div class="list-page" style={paletteStyle(section.palette)}>
+		<Landing title={section.name} blurb={section.blurb} count={posts.length} section={section} />
+		<PostList posts={posts} palette={section.palette}>
+			<div slot="empty" class="list-empty">
+				<Cover id={`empty-${section.id}`} palette={section.palette} width={720} class="list-empty-art" />
+				<div class="list-empty-text">
+					<h2>Nothing has landed here yet</h2>
+					<p>The first {section.name.toLowerCase()} are still on their way. Until they arrive, the other worlds are a short hop away.</p>
+					<a href="/">Back to the solar system</a>
+				</div>
+			</div>
+		</PostList>
 	</div>
 </World>
