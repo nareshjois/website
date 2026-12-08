@@ -1,0 +1,175 @@
+---
+import { altText, photoPath, type Photo } from '../../photos/data';
+import { avifSrcset, jpegUrl } from '../../photos/urls';
+
+/**
+ * Every photo, newest first, under a quiet marker for each year: rows that fill the width, each
+ * photo keeping its own shape (no cropping), all done in CSS. Each is a link to its page.
+ * With `place`, only that place's photos are shown (the others are rendered hidden, so the
+ * page's script can show them again in place); their links carry the place along.
+ * The page's script (src/photos/wall.ts) filters the same markup by place.
+ */
+interface Props {
+	photos: Photo[];
+	place?: string;
+}
+
+const { photos, place } = Astro.props;
+
+const years = new Map<number, Photo[]>();
+for (const p of photos) years.set(p.year, [...(years.get(p.year) ?? []), p]);
+
+const shown = (p: Photo) => !place || p.placeSlug === place;
+const countText = (n: number) => `${n} ${n === 1 ? 'photo' : 'photos'}`;
+/** Its target width in the row (CSS --row-h), with room for the row stretching to fill the line. */
+const sizes = (ar: number) =>
+	`(max-width: 639px) min(100vw, ${Math.round(ar * 140 * 1.5)}px), min(100vw, ${Math.round(ar * 220 * 1.5)}px)`;
+/** Only the first rows' pictures are fetched straight away. */
+const EAGER = 8;
+let index = 0;
+---
+
+<div class="photo-wall" data-photo-wall>
+	{
+		[...years].map(([year, list]) => {
+			const visible = list.filter(shown).length;
+			return (
+				<section class="photo-year" data-photo-year hidden={visible === 0} aria-labelledby={`photos-${year}`}>
+					<h2 class="year-mark" id={`photos-${year}`}>
+						<span>{year}</span>
+						<span class="year-count" data-year-count>
+							{countText(visible)}
+						</span>
+					</h2>
+					<div class="photo-rows">
+						{list.map((p) => {
+							const ar = p.width / p.height;
+							const eager = shown(p) && index++ < EAGER;
+							return (
+								<a
+									class="thumb vt-photo"
+									href={place && shown(p) ? `${photoPath(p.id)}?place=${place}` : photoPath(p.id)}
+									data-photo-thumb={p.id}
+									data-place={p.placeSlug}
+									hidden={!shown(p)}
+									style={`--ar:${ar.toFixed(4)};--vt-photo:photo-${p.id};background-color:${p.color};background-image:url(${p.placeholder})`}
+								>
+									<picture>
+										<source type="image/avif" srcset={avifSrcset(p)} sizes={sizes(ar)} />
+										<img
+											src={jpegUrl(p)}
+											alt={altText(p)}
+											width={p.width}
+											height={p.height}
+											loading={eager ? 'eager' : 'lazy'}
+											decoding="async"
+										/>
+									</picture>
+								</a>
+							);
+						})}
+					</div>
+				</section>
+			);
+		})
+	}
+</div>
+
+<style>
+	.photo-wall {
+		--row-h: 220px;
+		--gap: 6px;
+		display: flex;
+		flex-direction: column;
+		gap: 2rem;
+	}
+	.photo-year {
+		display: flex;
+		flex-direction: column;
+		gap: 0.875rem;
+	}
+	.photo-year[hidden] {
+		display: none;
+	}
+	.year-mark {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		color: var(--sec-accent);
+		font-size: 1rem;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+	}
+	.year-mark::after {
+		content: '';
+		flex: 1;
+		height: 2px;
+		border-radius: 1px;
+		background: color-mix(in srgb, var(--sec-accent) 22%, transparent);
+	}
+	.year-count {
+		color: rgb(255 255 255 / 0.7);
+		font-size: 0.8125rem;
+		font-weight: 400;
+		letter-spacing: 0.02em;
+	}
+	/*
+	 * Justified rows: each photo's basis is its width at the target row height, and it grows in
+	 * proportion to its shape, so every photo in a row ends up the same height. The last row does
+	 * not stretch (the spacer takes the slack), and no photo grows past its cap.
+	 */
+	.photo-rows {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--gap);
+	}
+	.photo-rows::after {
+		content: '';
+		flex: 999 1 0;
+	}
+	.thumb {
+		position: relative;
+		display: block;
+		flex: var(--ar) 1 calc(var(--ar) * var(--row-h));
+		min-width: 0;
+		/* A photo left nearly alone on a line (a tall one beside a wide one, on a phone) stops growing at under twice the row height. */
+		max-width: calc(var(--ar) * var(--row-h) * 1.8);
+		aspect-ratio: var(--ar);
+		overflow: hidden;
+		border-radius: 6px;
+		background-size: cover;
+		background-position: center;
+		transition:
+			transform 0.18s ease,
+			box-shadow 0.18s ease;
+	}
+	.thumb[hidden] {
+		display: none;
+	}
+	.thumb img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.thumb:hover {
+		transform: translateY(-3px);
+		box-shadow: 0 5px 0 0 var(--sec-base);
+	}
+	.thumb:focus-visible {
+		outline: 3px solid var(--sec-accent);
+		outline-offset: 3px;
+	}
+	:global(html[data-motion='off']) .thumb {
+		transition: none;
+	}
+	@media (max-width: 639px) {
+		.photo-wall {
+			--row-h: 140px;
+			--gap: 4px;
+		}
+		.thumb {
+			border-radius: 4px;
+		}
+	}
+</style>

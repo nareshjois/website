@@ -8,7 +8,8 @@ import World from '../layouts/World.astro';
 import { SECTIONS, paletteStyle, sectionForPost } from '../sections';
 
 export function getStaticPaths() {
-	return SECTIONS.map((section) => ({ params: { section: section.id }, props: { section } }));
+	// Photos has its own page (src/pages/photos/index.astro).
+	return SECTIONS.filter((section) => section.id !== 'photos').map((section) => ({ params: { section: section.id }, props: { section } }));
 }
 
 const { section } = Astro.props;
