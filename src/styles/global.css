@@ -353,14 +353,17 @@ html[data-travel] [data-system] [data-label] {
 
 /* Behind the snapshots while they move, the same sky as the page (Sky.astro), not the bare canvas. */
 html[data-travel='in']::view-transition,
-html[data-travel='out']::view-transition {
+html[data-travel='out']::view-transition,
+html[data-travel='post']::view-transition {
   background: var(--sky-gradient);
 }
 /* The snapshots move apart here, so blending them (plus-lighter) would brighten where they overlap. */
 html[data-travel='in']::view-transition-old(root),
 html[data-travel='in']::view-transition-new(root),
 html[data-travel='out']::view-transition-old(root),
-html[data-travel='out']::view-transition-new(root) {
+html[data-travel='out']::view-transition-new(root),
+html[data-travel='post']::view-transition-old(root),
+html[data-travel='post']::view-transition-new(root) {
   mix-blend-mode: normal;
 }
 
@@ -418,6 +421,72 @@ html[data-travel='hop']::view-transition-old(.world-body):only-child {
 }
 html[data-travel='hop']::view-transition-new(.world-body):only-child {
   animation: travel-gather var(--hop-time) var(--travel-ease) both;
+}
+
+/*
+  Into a post, and back: the opened card's cover grows into the post's header and its title
+  glides into the post's h1 (names from src/posts/transition.ts) while the rest cross-fades.
+  World.astro marks the one card taking part (data-vt-active) and sets data-travel='post';
+  the post's own header is always marked. With motion off, nothing is named: a plain fade.
+*/
+:root {
+  --post-time: 400ms;
+  --post-ease: cubic-bezier(0.33, 0, 0.2, 1);
+}
+html[data-motion='on'][data-travel='post'] [data-vt-active] .vt-cover {
+  view-transition-name: var(--vt-cover);
+  view-transition-class: post-cover;
+}
+html[data-motion='on'][data-travel='post'] [data-vt-active] .vt-title {
+  view-transition-name: var(--vt-title);
+  view-transition-class: post-title;
+}
+html[data-travel='post']::view-transition-group(*) {
+  animation-duration: var(--post-time);
+  animation-timing-function: var(--post-ease);
+}
+/* Both pages stand on the same sky (behind), so the cross-fade never dims it. */
+html[data-travel='post']::view-transition-old(root) {
+  animation: travel-fade-out calc(var(--post-time) * 0.55) ease both;
+}
+html[data-travel='post']::view-transition-new(root) {
+  animation: travel-fade-in calc(var(--post-time) * 0.6) ease calc(var(--post-time) * 0.2) both;
+}
+/* The cover keeps its crop as it changes shape (a card's 2:1 to a banner): both pictures fill the moving box. */
+html[data-travel='post']::view-transition-group(.post-cover) {
+  overflow: clip;
+  border-radius: 1rem;
+}
+html[data-travel='post']::view-transition-old(.post-cover),
+html[data-travel='post']::view-transition-new(.post-cover) {
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: normal;
+}
+html[data-travel='post']::view-transition-old(.post-cover) {
+  animation: none;
+}
+html[data-travel='post']::view-transition-new(.post-cover) {
+  animation: travel-fade-in calc(var(--post-time) * 0.5) ease both;
+}
+/* A post left for a list that does not show its card: its header simply fades. */
+html[data-travel='post']::view-transition-old(.post-cover):only-child,
+html[data-travel='post']::view-transition-old(.post-title):only-child {
+  animation: travel-fade-out calc(var(--post-time) * 0.6) ease both;
+}
+/* Text is not stretched: each title stays its own size, pinned to the box's top left, as one fades to the other. */
+html[data-travel='post']::view-transition-old(.post-title),
+html[data-travel='post']::view-transition-new(.post-title) {
+  width: auto;
+  height: auto;
+  object-fit: none;
+  object-position: left top;
+}
+html[data-travel='post']::view-transition-old(.post-title) {
+  animation: travel-fade-out calc(var(--post-time) * 0.5) ease both;
+}
+html[data-travel='post']::view-transition-new(.post-title) {
+  animation: travel-fade-in calc(var(--post-time) * 0.6) ease calc(var(--post-time) * 0.4) both;
 }
 
 /* Animations off or reduced motion: no fly-in, every change is a short cross-fade. */
