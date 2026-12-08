@@ -34,7 +34,9 @@ Reads the originals in photos/ (and photos/photos.yml, if present), makes web va
 uploads them to the R2 bucket "${BUCKET}" and writes src/data/photos.json.
 
 Options
-  --dry-run        Do everything except upload: variants are written to .photos-cache/ only.
+  --dry-run        Do everything except upload: variants are made in .photos-cache/ and the
+                   data is written to .photos-cache/photos.json (or --data), never to
+                   src/data/photos.json.
   --prune          Delete bucket objects left behind by photos that were removed or replaced.
                    Without it they are only listed.
   --src <dir>      Folder of originals (default: photos).
@@ -42,7 +44,8 @@ Options
   --cache <dir>    Local variants folder (default: .photos-cache).
   -h, --help       Show this help.
 
-Re-running is safe: photos already processed and uploaded are skipped (recognised by content).`;
+Re-running is safe: photos already processed and uploaded are skipped (recognised by content).
+A photo that fails to read or process keeps its previous entry; the run then exits with an error.`;
 
 // ---------- arguments ----------
 
@@ -51,6 +54,8 @@ interface Options {
 	prune: boolean;
 	src: string;
 	data: string;
+	/** --data was given (a dry run otherwise writes into the cache folder). */
+	dataGiven: boolean;
 	cache: string;
 }
 
@@ -60,6 +65,7 @@ function parseArgs(argv: string[]): Options {
 		prune: false,
 		src: path.join(ROOT, 'photos'),
 		data: path.join(ROOT, 'src/data/photos.json'),
+		dataGiven: false,
 		cache: path.join(ROOT, '.photos-cache'),
 	};
 	for (let i = 0; i < argv.length; i++) {
@@ -75,7 +81,10 @@ function parseArgs(argv: string[]): Options {
 		} else if (arg === '--dry-run') opts.dryRun = true;
 		else if (arg === '--prune') opts.prune = true;
 		else if (arg === '--src') opts.src = value();
-		else if (arg === '--data') opts.data = value();
+		else if (arg === '--data') {
+			opts.data = value();
+			opts.dataGiven = true;
+		}
 		else if (arg === '--cache') opts.cache = value();
 		else fail(`Unknown option ${arg}. Try --help.`);
 	}
@@ -553,6 +562,33 @@ async function writeOrphans(cache: string, keys: string[]): Promise<void> {
 	await writeFile(path.join(cache, 'r2-orphans.json'), `${JSON.stringify([...new Set(keys)].sort(), null, '\t')}\n`);
 }
 
+/**
+ * What the sync remembers between runs, beside the local variants: every id ever handed out (so a
+ * new photo never takes a retired id whose objects were served as immutable) and which file had
+ * which content last time (so a file that fails to read can keep its previous entry).
+ */
+interface SyncState {
+	ids: string[];
+	sources: Record<string, string>;
+}
+
+async function readState(cache: string): Promise<SyncState | undefined> {
+	const file = path.join(cache, 'sync-state.json');
+	if (!existsSync(file)) return undefined;
+	try {
+		const raw = JSON.parse(await readFile(file, 'utf8'));
+		return { ids: Array.isArray(raw.ids) ? raw.ids : [], sources: raw.sources && typeof raw.sources === 'object' ? raw.sources : {} };
+	} catch {
+		return undefined;
+	}
+}
+
+async function writeState(cache: string, state: SyncState): Promise<void> {
+	await mkdir(cache, { recursive: true });
+	const sources = Object.fromEntries(Object.entries(state.sources).sort(([a], [b]) => a.localeCompare(b)));
+	await writeFile(path.join(cache, 'sync-state.json'), `${JSON.stringify({ ids: [...new Set(state.ids)].sort(), sources }, null, '\t')}\n`);
+}
+
 // ---------- main ----------
 
 const rel = (p: string) => path.relative(process.cwd(), p) || '.';
@@ -561,10 +597,23 @@ async function main() {
 	const opts = parseArgs(process.argv.slice(2));
 	if (!existsSync(opts.src)) fail(`No ${rel(opts.src)} folder. Put your originals there (it is not committed) and run again.`);
 
-	const previous = await readData(opts.data);
+	// A dry run compares with the real data file but writes its result into the cache folder.
+	const readFrom = opts.data;
+	if (opts.dryRun && !opts.dataGiven) opts.data = path.join(opts.cache, 'photos.json');
+	const previous = await readData(readFrom);
 	const byHash = new Map(previous.map((r) => [r.hash, r]));
-	/** Ids already handed out, including those of photos about to be dropped: a replaced photo never reuses an old id (its old variants may still be cached as immutable). */
-	const taken = new Set(previous.map((r) => r.id));
+	const state = await readState(opts.cache);
+	let orphans = await readOrphans(opts.cache);
+	/**
+	 * Every id handed out before, by this data file, by earlier runs (the state file) and by photos
+	 * whose objects still wait in the bucket: a new photo never reuses one (its objects were served as immutable).
+	 */
+	const taken = new Set([
+		...previous.map((r) => r.id),
+		...(state?.ids ?? []),
+		...orphans.map((k) => /^p\/([^/]+)\//.exec(k)?.[1]).filter((id): id is string => !!id),
+	]);
+	const sources: Record<string, string> = {};
 
 	const sidecar = await readSidecar(opts.src);
 	const usedEntries = new Set<string>();
@@ -578,6 +627,8 @@ async function main() {
 	const hidden: string[] = [];
 	const skipped: string[] = [];
 	const errors: string[] = [];
+	/** Files still in the folder that could not be read or processed this run: they keep their previous entry. */
+	const failed: { name: string; hash?: string }[] = [];
 	let made = 0;
 
 	console.log(`Photos in ${rel(opts.src)}${opts.dryRun ? ' (dry run: nothing is uploaded)' : ''}`);
@@ -595,12 +646,19 @@ async function main() {
 			continue;
 		}
 		const fields = sidecarFor(sidecar, name, usedEntries);
-		const buf = await readFile(file);
-		const hash = createHash('sha256').update(buf as unknown as Uint8Array).digest('hex').slice(0, 16);
 		if (fields.hide) {
 			hidden.push(name);
 			continue;
 		}
+		let buf: Buffer;
+		try {
+			buf = await readFile(file);
+		} catch (e) {
+			failed.push({ name });
+			errors.push(`${name}: could not be read: ${(e as Error).message}`);
+			continue;
+		}
+		const hash = createHash('sha256').update(buf as unknown as Uint8Array).digest('hex').slice(0, 16);
 		if (seen.has(hash)) {
 			skipped.push(`${name} (the same picture as another file)`);
 			continue;
@@ -610,7 +668,11 @@ async function main() {
 			read = await readPhoto(buf);
 		} catch (e) {
 			const heic = ext === '.heic' || ext === '.heif';
-			skipped.push(heic ? `${name} (HEIC cannot be read by this build of sharp: export it as JPEG)` : `${name} (could not be read: ${(e as Error).message})`);
+			if (heic && !byHash.has(hash)) skipped.push(`${name} (HEIC cannot be read by this build of sharp: export it as JPEG)`);
+			else {
+				failed.push({ name, hash });
+				errors.push(`${name}: could not be read: ${(e as Error).message}`);
+			}
 			continue;
 		}
 		seen.add(hash);
@@ -633,13 +695,16 @@ async function main() {
 
 		const widths = variantWidths(read.width);
 		const jpeg = Math.min(JPEG_WIDTH, read.width);
+		let look: { placeholder: string; color: string };
 		try {
 			if (await makeVariants(buf, hash, opts.cache, id, widths, jpeg)) made++;
+			look = old?.placeholder && old.color ? { placeholder: old.placeholder, color: old.color } : await placeholderAndColour(buf);
 		} catch (e) {
+			failed.push({ name, hash });
 			errors.push(`${name}: variants failed: ${(e as Error).message}`);
 			continue;
 		}
-		const look = old?.placeholder && old.color ? { placeholder: old.placeholder, color: old.color } : await placeholderAndColour(buf);
+		sources[name] = hash;
 
 		const record: PhotoRecord = {
 			id,
@@ -674,18 +739,42 @@ async function main() {
 		if (!usedEntries.has(key)) sidecar.warnings.push(`${SIDECAR}: "${key}" matches no file in ${rel(opts.src)}`);
 	}
 
-	// Photos whose source is gone (or hidden, or replaced by an edited file) leave the data file; their bucket objects become orphans.
+	// A file that failed this run keeps its previous entry, unchanged: found by its content, or by its name last time.
 	const current = new Set(records.map((r) => r.hash));
-	const removed = previous.filter((r) => !current.has(r.hash));
-	let orphans = await readOrphans(opts.cache);
-	for (const r of removed) {
-		if (r.uploaded) orphans.push(...variantsOf(opts.cache, r.id, r.widths, r.jpeg).map((v) => v.key));
-		await rm(path.join(opts.cache, 'p', r.id), { recursive: true, force: true });
+	const carried: PhotoRecord[] = [];
+	let unknownFailure = false;
+	for (const f of failed) {
+		const prevHash = f.hash && byHash.has(f.hash) ? f.hash : state?.sources[f.name];
+		const prev = prevHash ? byHash.get(prevHash) : undefined;
+		if (prev) {
+			if (!current.has(prev.hash)) {
+				records.push(prev);
+				carried.push(prev);
+				current.add(prev.hash);
+			}
+			sources[f.name] = prev.hash;
+		} else if (!state || f.name in state.sources) unknownFailure = true; // it may be one of the photos that look removed
+	}
+
+	// Photos whose source is gone (or hidden, or replaced by an edited file) leave the data file; their bucket objects become orphans.
+	// Not while a failed file cannot be matched to its entry: it could be one of them, so they all stay until a clean run.
+	let removed = previous.filter((r) => !current.has(r.hash));
+	const deferred = unknownFailure ? removed : [];
+	if (unknownFailure) {
+		records.push(...removed);
+		removed = [];
+	}
+	if (!opts.dryRun) {
+		for (const r of removed) {
+			if (r.uploaded) orphans.push(...variantsOf(opts.cache, r.id, r.widths, r.jpeg).map((v) => v.key));
+			await rm(path.join(opts.cache, 'p', r.id), { recursive: true, force: true });
+		}
 	}
 	orphans = [...new Set(orphans)].filter((key) => !records.some((r) => key.startsWith(`p/${r.id}/`)));
 
 	// Upload what is not in the bucket yet, photo by photo; the data file is saved after each, so an interrupted run loses nothing.
-	const pending = records.filter((r) => !r.uploaded);
+	// A photo not uploaded yet stays in the data file marked so, and the built site leaves it out (src/photos/data.ts).
+	const pending = records.filter((r) => !r.uploaded && !carried.includes(r) && !deferred.includes(r));
 	const uploadedNow: string[] = [];
 	let authProblem: string | undefined;
 	await writeData(opts.data, records);
@@ -726,7 +815,10 @@ async function main() {
 			}
 		}
 	}
-	await writeOrphans(opts.cache, orphans);
+	if (!opts.dryRun) {
+		await writeOrphans(opts.cache, orphans);
+		await writeState(opts.cache, { ids: [...taken], sources });
+	}
 	await writeData(opts.data, records);
 
 	// ---------- report ----------
@@ -747,6 +839,12 @@ async function main() {
 	list('Deleted from the bucket', pruned);
 	if (orphans.length && !pruned.length)
 		list(`Left in the bucket by removed photos (delete with --prune${opts.dryRun ? ', not in a dry run' : ''})`, orphans);
+	list(
+		'Failed, kept as they were (fix and re-run)',
+		carried.map((r) => r.id),
+	);
+	if (deferred.length)
+		list('Not removed this run (a file that failed could be one of them)', deferred.map((r) => r.id));
 	list('Warnings', sidecar.warnings);
 	list('Errors', errors);
 

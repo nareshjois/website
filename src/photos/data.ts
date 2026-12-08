@@ -60,7 +60,14 @@ const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', ye
 export const photoDate = (p: Pick<PhotoRecord, 'date'>) => new Date(`${p.date.slice(0, 19)}Z`);
 export const formatDay = (p: Pick<PhotoRecord, 'date'>) => DAY.format(photoDate(p));
 
-export const PHOTOS: Photo[] = [...(records as PhotoRecord[])]
+/**
+ * In the build, only photos whose pictures are in the bucket: a photo the sync has not uploaded
+ * yet (`uploaded: false`) is left out, so the site never links to a missing picture. The dev
+ * server shows them all, as it serves the pictures from .photos-cache/.
+ */
+const live = (records as PhotoRecord[]).filter((r) => import.meta.env.DEV || r.uploaded !== false);
+
+export const PHOTOS: Photo[] = [...live]
 	.sort((a, b) => (a.date === b.date ? a.id.localeCompare(b.id) : a.date < b.date ? 1 : -1))
 	.map((r) => ({ ...r, year: Number(r.date.slice(0, 4)), monthYear: MONTH.format(photoDate(r)) }));
 

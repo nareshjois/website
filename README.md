@@ -62,16 +62,21 @@ bucket `nareshjois-photos`, served at `https://photos.nareshjois.com` (override 
    one flat folder and is not committed.
 2. Optionally describe them in `photos/photos.yml` (below).
 3. Check what will happen: `bun run photos:sync --dry-run`. Variants are made in `.photos-cache/`
-   and the data file is written, but nothing is uploaded.
+   and the result is written to `.photos-cache/photos.json`; nothing is uploaded and
+   `src/data/photos.json` is not touched.
 4. Run `bun run photos:sync`. It uploads what is new (wrangler must be logged in to the Cloudflare
    account that owns the bucket: `./node_modules/.bin/wrangler whoami`), then rewrites
-   `src/data/photos.json`.
+   `src/data/photos.json`. If it ends with errors, fix them and run it again: a photo whose upload
+   failed stays in the file marked `"uploaded": false` and the built site leaves it out until a
+   later run uploads it; a photo that could not be read keeps its previous entry.
 5. Commit `src/data/photos.json` and deploy.
 
 Re-running is safe and skips what is already done; photos are recognised by their content, so
 renaming a file changes nothing. A photo whose file is removed (or hidden) leaves the data file;
 its objects stay in the bucket and are listed until you run `bun run photos:sync --prune`.
-An edited file counts as a new photo (with a new id). `bun run photos:sync --help` lists the options.
+An edited file counts as a new photo with a new id; an id once used is never given to another
+photo (the ids handed out are remembered in `.photos-cache/sync-state.json`).
+`bun run photos:sync --help` lists the options.
 
 What is read from each file: the date taken, camera, lens, focal length, aperture, shutter, ISO,
 GPS position and size. Positions are rounded to about 1 km; nothing more precise is kept, and the
@@ -107,9 +112,12 @@ named place ("Near Hampi") or "Elsewhere".
 
 In development the site loads pictures from `/_photos/...`, served from `.photos-cache/` when the
 variant is there (`src/plugins/photos-dev.mjs`, dev only). To work with a set of photos without
-touching the committed data file, write the data elsewhere and point the dev server at it:
+touching the committed data file, make a dry run (it writes `.photos-cache/photos.json`) and point
+the dev server at it:
 
 ```sh
-bun run photos:sync --dry-run --data .photos-cache/photos.json
+bun run photos:sync --dry-run
 PHOTOS_DATA=.photos-cache/photos.json bun dev
 ```
+
+The dev server shows photos not uploaded yet; a build leaves them out.
