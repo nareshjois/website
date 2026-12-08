@@ -1,5 +1,6 @@
 ---
 import { SITE_DESCRIPTION, SITE_TITLE } from "../consts";
+import Latest from "../components/world/Latest.astro";
 import SolarSystem from "../components/world/SolarSystem.astro";
 import World from "../layouts/World.astro";
 ---
@@ -7,5 +8,6 @@ import World from "../layouts/World.astro";
 <World title={SITE_TITLE} description={SITE_DESCRIPTION} home>
   <h1 class="sr-only">{SITE_TITLE}</h1>
   <SolarSystem />
+  <Latest />
 </World>
 

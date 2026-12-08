@@ -1,7 +1,5 @@
 ---
-import { getCollection } from 'astro:content';
-import { PHOTOS, photoPath } from '../../photos/data';
-import { SECTIONS, SUN, SUN_SIZE, sectionForPost } from '../../sections';
+import { SECTIONS, SUN, SUN_SIZE } from '../../sections';
 import { BELT_LAYERS, beltAngle, beltPaths, beltRocks, LINK_ROCKS, pickSeeded } from '../../world/belt';
 import {
 	layoutFor,
@@ -16,6 +14,7 @@ import {
 	Z_SPAN,
 	Z_SUN,
 } from '../../world/orbit';
+import { latestOf, newestPosts } from '../../world/newest';
 import Moon from './art/Moon.astro';
 import Planet from './art/Planet.astro';
 import Rock from './art/Rock.astro';
@@ -32,17 +31,14 @@ const ref = layoutFor(REF_W, REF_H);
 const frac = (value: number, of: number) => (value / of).toFixed(4);
 
 // Each section's latest posts, newest first: its moons link to them. Photos' moons link to its newest photos.
-const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
-const latestOf = (id: string): { href: string; title: string }[] =>
-	id === 'photos'
-		? PHOTOS.map((p) => ({ href: photoPath(p.id), title: p.title ?? `Photo, ${p.monthYear}` }))
-		: posts.filter((post) => sectionForPost(post.data) === id).map((post) => ({ href: `/blog/${post.id}/`, title: post.data.title }));
+// The same list as the Latest panel's (Latest.astro), so a post listed there is its section's first moon.
+const posts = await newestPosts();
 
 const planets = SECTIONS.map((section) => {
 	const at = orbitAt(section.orbit, 0, 0);
 	const p = project(at.angle, at.r, ref);
 	const pos = `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--o:${p.opacity.toFixed(3)}`;
-	const latest = latestOf(section.id);
+	const latest = latestOf(posts, section.id);
 	const moons = section.moons.slice(0, latest.length).map((moon, i) => {
 		// Its direction from the planet; the distance (moonReach) is worked out in CSS from the planet's size.
 		const m = moonDirection(moon, 0, 0, ref.tilt);
@@ -75,7 +71,7 @@ const BELT_Z = Math.round(Z_SPAN * 0.78);
 
 // A few belt rocks link to Archive posts, picked at random but the same every build.
 const belt = SECTIONS.find((section) => section.belt);
-const archived = belt ? posts.filter((post) => sectionForPost(post.data) === belt.id) : [];
+const archived = belt ? posts.filter((post) => post.section === belt.id) : [];
 const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 	const spec = LINK_ROCKS[i];
 	const p = project(spec.angle, spec.r, ref);
@@ -243,9 +239,9 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 						<a
 							data-rock={i}
 							data-side={side}
-							href={`/blog/${post.id}/`}
+							href={post.href}
 							class="body rock"
-							aria-label={post.data.title}
+							aria-label={post.title}
 							draggable="false"
 							style={style}
 						>
@@ -254,7 +250,7 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 								<Rock look={look} p={`rock-${i}`} />
 							</span>
 							<span class="label" data-label>
-								<span class="label-text">{post.data.title}</span>
+								<span class="label-text">{post.title}</span>
 							</span>
 						</a>
 					))}
@@ -324,7 +320,7 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 	.belt {
 		transition: filter 0.3s ease;
 	}
-	.system:has([data-body='archive']:is(:hover, :focus-visible)) .belt {
+	.system:has([data-body='archive']:is(:hover, :focus-visible, [data-lit])) .belt {
 		filter: brightness(1.45);
 	}
 	/* The named asteroid is a rock, not a ball: its focus ring is a little wider than its box. */
@@ -477,7 +473,21 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 		position: absolute;
 		inset: 0;
 		border-radius: 50%;
-		transition: transform 0.2s ease;
+		transition:
+			transform 0.2s ease,
+			box-shadow 0.25s ease;
+	}
+	/*
+	 * Lit from the Latest panel (Latest.astro, system.ts): a post's planet and its moon get a ring in
+	 * the section's colour, edged white and clear of the art by a dark hairline so it reads over the
+	 * sun too, with a soft glow. Decorative only.
+	 */
+	.body[data-lit] .disc {
+		box-shadow:
+			0 0 0 2px rgb(14 10 40 / 0.75),
+			0 0 0 4.5px var(--lit, #fff),
+			0 0 0 5.5px rgb(255 255 255 / 0.9),
+			0 0 20px 8px color-mix(in srgb, var(--lit, #fff) 40%, transparent);
 	}
 	/* No-JavaScript fallback: hover and focus enlarge the planet. When live, system.ts scales the body. */
 	.system:not([data-live]) .body:hover .disc,

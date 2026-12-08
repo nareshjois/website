@@ -1,0 +1,168 @@
+---
+import { SECTIONS } from '../../sections';
+import { newestPosts } from '../../world/newest';
+import FormattedDate from '../FormattedDate.astro';
+
+/**
+ * The home page's two newest posts, whatever their section: a small readout centred under the
+ * system, above the footer. Each row is a
+ * plain link; looking at one lights its moon and planet in the system (src/world/system.ts), so
+ * the panel shows where things live. A post's section is its moon's planet: the moons come from
+ * the same list (SolarSystem.astro).
+ */
+const LATEST_COUNT = 2;
+
+const rows = (await newestPosts()).slice(0, LATEST_COUNT).map((post) => {
+	const section = SECTIONS.find((s) => s.id === post.section)!;
+	return { ...post, name: section.name, color: section.palette.accent };
+});
+---
+
+<section data-latest class="latest" aria-labelledby="latest-heading">
+	<h2 id="latest-heading" class="latest-heading">Latest<span class="sr-only"> posts</span></h2>
+	<ul class="latest-list">
+		{
+			rows.map((post) => (
+				<li>
+					<a data-latest-post data-section={post.section} data-color={post.color} href={post.href} class="latest-row" style={`--dot:${post.color}`}>
+						<span class="latest-dot" aria-hidden="true" />
+						<span class="latest-title">{post.title}</span>
+						<span class="latest-meta">
+							<span class="latest-section">{post.name}</span>
+							<span aria-hidden="true"> · </span>
+							<FormattedDate date={post.date} />
+						</span>
+					</a>
+				</li>
+			))
+		}
+	</ul>
+</section>
+
+<style>
+	/*
+	 * In the home page's flow, under the system and above the footer (main is a column the system
+	 * fills: SolarSystem.astro), so it never covers a planet, the belt or a name: on a short screen
+	 * the system is sized to the room left. Centred; each post its title over its section and
+	 * date: on phones one above the other in a strip, on wider screens side by side in one low readout.
+	 */
+	.latest {
+		flex: none;
+		box-sizing: border-box;
+		width: calc(100% - 1.5rem);
+		max-width: 30rem;
+		margin: 0 auto 0.375rem;
+		padding: 0.25rem;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		column-gap: 0.125rem;
+		border-radius: 0.875rem;
+		/* Solid enough that the sky's bright clouds never wash the text out. */
+		background: rgb(16 10 46 / 0.72);
+		border: 1px solid rgb(255 255 255 / 0.12);
+		color: #fff;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+	/* "Latest", read upwards down the strip's left edge. */
+	.latest-heading {
+		margin: 0;
+		padding: 0 0.25rem 0 0.375rem;
+		writing-mode: vertical-rl;
+		transform: rotate(180deg);
+		font-size: 0.625rem;
+		font-weight: 600;
+		line-height: 1;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+		color: rgb(226 220 255 / 0.78);
+	}
+	.latest-list {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		min-width: 0;
+	}
+	.latest-row {
+		display: grid;
+		grid-template-columns: 0.5rem minmax(0, 1fr);
+		column-gap: 0.5rem;
+		row-gap: 0.0625rem;
+		align-items: center;
+		padding: 0.3125rem 0.5rem;
+		border-radius: 0.625rem;
+		color: inherit;
+		text-decoration: none;
+		transition: background-color 0.2s ease;
+	}
+	.latest-row:hover {
+		background: rgb(255 255 255 / 0.08);
+	}
+	.latest-row:focus-visible {
+		outline: 2px solid #fff;
+		outline-offset: -2px;
+		background: rgb(255 255 255 / 0.08);
+	}
+	.latest-dot {
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+		background: var(--dot);
+	}
+	.latest-title {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-size: 0.875rem;
+		font-weight: 500;
+		line-height: 1.3;
+	}
+	.latest-meta {
+		grid-column: 2;
+		white-space: nowrap;
+		font-size: 0.75rem;
+		line-height: 1.2;
+		color: rgb(226 220 255 / 0.78);
+	}
+	.latest-section {
+		color: var(--dot);
+	}
+	/* Wider screens: one low readout, the label then the two posts side by side, each its title over its section and date. */
+	@media (min-width: 40rem) {
+		.latest {
+			max-width: 46rem;
+			margin-bottom: 0.25rem;
+			padding: 0.3125rem;
+			column-gap: 0.25rem;
+		}
+		.latest-heading {
+			writing-mode: horizontal-tb;
+			transform: none;
+			padding: 0 0.5rem 0 0.625rem;
+			font-size: 0.6875rem;
+		}
+		.latest-list {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 0.25rem;
+		}
+		.latest-row {
+			padding: 0.375rem 0.625rem;
+		}
+	}
+
+	/*
+	 * The entrance (src/world/system.ts): until the script takes over and shows the panel at the
+	 * end of the build-up, it is hidden like the system; should the script never run, it fades in
+	 * with the settled system.
+	 */
+	:global(html[data-entrance]) .latest {
+		animation: latest-fallback 0.8s ease 3s both;
+	}
+	@keyframes latest-fallback {
+		from {
+			opacity: 0;
+		}
+	}
+</style>
