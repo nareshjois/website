@@ -1,7 +1,7 @@
-import { animate, cubicBezier } from 'motion';
 import { LIGHT_ANGLE } from './shade';
 import { LAST_BODY_KEY, type Moon, SECTIONS, SUN, SUN_SIZE } from '../sections';
 import { BELT_LAYERS, beltAngle, LINK_ROCKS } from './belt';
+import * as F from './formation';
 import {
 	clampDt,
 	clampTilt,
@@ -12,13 +12,13 @@ import {
 	moonReach,
 	moonZ,
 	type Orbit,
-	orbitAt,
-	type OrbitPoint,
 	planeTransform,
 	project,
 	ringFor,
 	rotToFront,
 	stepInertia,
+	trueAnomaly,
+	orbitAt,
 	type View,
 	Z_SPAN,
 	Z_SUN,
@@ -33,51 +33,17 @@ export const ENTERED_KEY = 'world:entered';
 /** Set on <html> before first paint by World.astro's inline script when the entrance should play. */
 const ENTRANCE_ATTR = 'data-entrance';
 
-/*
- * The entrance, in seconds: the logo holds, then its satellites spiral out onto their orbits and
- * turn into the planets while the orbit plane tips back, then the rings and names fade in.
- */
-/** The logo, still, before anything moves. */
-const ENTRANCE_HOLD = 0.3;
-/** Flights leave outermost first, this far apart. */
-const ENTRANCE_STAGGER = 0.06;
-/** Flight time to the innermost orbit, plus this much more per unit of orbit radius. */
-const ENTRANCE_FLY = 1.1;
-const ENTRANCE_FLY_PER_RADIUS = 0.4;
-/** The orbit plane tips from face-on (the logo) to the system's tilt. */
-const ENTRANCE_TILT_AT = 0.6;
-const ENTRANCE_TILT_FOR = 1.0;
-/** Satellites with no planet drift out (to this times their distance), turn a little and fade. */
-const ENTRANCE_SPARE_FOR = 0.7;
-const ENTRANCE_SPARE_DRIFT = 1.6;
-const ENTRANCE_SPARE_TURN = 0.5;
-const ENTRANCE_RINGS_AT = 0.95;
-const ENTRANCE_RINGS_FOR = 0.8;
-/** A planet's name starts to appear this long before it arrives. */
-const ENTRANCE_LABEL_LEAD = 0.3;
-const ENTRANCE_LABEL_FOR = 0.5;
-/** Every flight turns at least this far (radians), all the same way as the orbits. */
-const ENTRANCE_MIN_SWEEP = 1.4;
 /** Just under the CSS fallback delay (SolarSystem.astro): after it the settled system is already showing. */
 const ENTRANCE_TOO_LATE_MS = 2800;
-/** The CSS fallback's fades (SolarSystem.astro, LogoSatellites.astro), left to finish if the script is late. */
-const FALLBACK_ANIMATIONS = ['entrance-fallback', 'sat-fallback'];
-/** Within a flight (0 to 1): the planet fades in over the satellite, then the satellite fades out. */
-const PLANET_FADE: readonly [number, number] = [0.35, 0.75];
-const SAT_FADE: readonly [number, number] = [0.65, 0.9];
-
-const easeSweep = cubicBezier(0.45, 0, 0.25, 1);
-const easeReach = cubicBezier(0.4, 0, 0.2, 1);
-const easeTilt = cubicBezier(0.45, 0, 0.3, 1);
-const easeFade = cubicBezier(0.4, 0, 0.6, 1);
+/** The CSS fallback's fade (SolarSystem.astro), left to finish if the script is late. */
+const FALLBACK_ANIMATIONS = ['entrance-fallback'];
+/** The entrance's dust, gathering specks and the sun's flash: their colours (from the sky's palette). */
+const SPECK_COLORS = ['#ece8ff', '#c9bfff', '#9ce5ff', '#ffc4ec', '#ffe6a8'];
 
 const TAU = Math.PI * 2;
 const mod = (n: number, m: number) => ((n % m) + m) % m;
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
-/** Exactly `b` at u = 1, so the entrance ends exactly where the loop starts. */
 const lerp = (a: number, b: number, u: number) => a * (1 - u) + b * u;
-/** Progress of `n` through [from, to], 0 to 1. */
-const within = (n: number, [from, to]: readonly [number, number]) => clamp01((n - from) / (to - from));
 
 /** Radians of spin per px of horizontal drag. */
 const DRAG_SPIN = 0.006;
@@ -210,30 +176,38 @@ interface Body {
 	sr: number;
 }
 
-/** One of the logo's satellites (LogoSatellites.astro), during the entrance. */
-interface Sat {
+/**
+ * A speck of the entrance: dust spiralling in to the centre (in the orbit plane, from `r0` at
+ * angle `a0`, turning `sweep`), or one of a few gathering on a planet as it forms (from `dx`,
+ * `dy` px off it). Times in seconds from the start of the entrance.
+ */
+interface Speck {
 	el: HTMLElement;
-	/** The planet it becomes; null for a spare, which fades away. */
 	body: Body | null;
-	/** Start: angle from the sun's centre, distance and diameter as fractions of the sun's diameter. */
-	a0: number;
 	r0: number;
-	size: number;
-	/** Its planet's place when the loop starts (before the loop's rotation): direction and distance from the sun. */
-	to: OrbitPoint;
-	/** Radians turned on the way out. */
+	a0: number;
 	sweep: number;
+	dx: number;
+	dy: number;
 	start: number;
-	duration: number;
+	span: number;
+	size: number;
 }
 
+/** The entrance (src/world/formation.ts): factors on the running system, all 1 by its end. */
 interface Entrance {
-	sats: Sat[];
-	byBody: Map<Body, Sat>;
-	/** The rotation the orbit loop starts from. */
-	rot: number;
 	time: number;
-	controls: { stop(): void } | null;
+	length: number;
+	/** When each body pops in (the sun: when it ignites). */
+	at: Map<Body, number>;
+	/** Each ring's start, and where on its path (0 to 1) its planet is when the ring closes. */
+	ringAt: number[];
+	ringFrom: number[];
+	beltAt: number;
+	specks: Speck[];
+	flare: HTMLElement | null;
+	/** Bodies that cannot be pressed yet: not shown. */
+	hidden: Set<Body>;
 }
 
 /**
@@ -339,11 +313,10 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		if (!ring) continue;
 		for (const attr of ['rx', 'ry', 'transform']) save(ring, attr);
 	}
-	for (const layer of beltLayers) save(layer, 'transform');
+	for (const layer of beltLayers) for (const attr of ['transform', 'style']) save(layer, attr);
+	for (const ring of rings) if (ring) for (const attr of ['style', 'pathLength']) save(ring, attr);
 	for (const clip of clips) for (const attr of ['y', 'width', 'height']) save(clip, attr);
 	save(root, 'style');
-	const satEls = Array.from(root.querySelectorAll<HTMLElement>('[data-sat]'));
-	for (const el of satEls) save(el, 'style');
 	const scene: SystemScene = {
 		sun: bodies.find((b) => b.kind === 'sun')?.at ?? { x: 0, y: 0 },
 		bodies: bodies.filter((b) => b.kind === 'sun' || b.kind === 'planet').map((b) => b.at),
@@ -397,8 +370,6 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	const html = document.documentElement;
 	const entranceWanted = html.hasAttribute(ENTRANCE_ATTR);
 	let entrance: Entrance | null = null;
-	/** A press that skipped the entrance must not also follow a link. */
-	let swallowClick = false;
 
 	let hovered: Body | null = null;
 	let focused: Body | null = null;
@@ -440,9 +411,6 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			b.el.style.setProperty('--d', `${round2(b.d0)}px`);
 			b.tx = NaN;
 		}
-		if (entrance) {
-			for (const sat of entrance.sats) sat.el.style.setProperty('--d', `${round2(sat.size * SUN_SIZE * R0)}px`);
-		}
 		for (const svg of svgs) svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
 		for (const clip of clips) {
 			const far = clip.dataset.ringClip === 'back';
@@ -474,9 +442,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 
 	function render() {
 		if (!width || !height) return;
-		// During the entrance the plane tips from face-on (1) to `tilt`, at the default size.
-		const eTilt = entrance ? lerp(1, tilt, tipped()) : tilt;
-		const R = entrance ? R0 : tilt === ringTilt ? ringR : layoutFor(width, height, tilt).R;
+		const eTilt = tilt;
+		const R = tilt === ringTilt ? ringR : layoutFor(width, height, tilt).R;
 		view.cx = baseCx + ox;
 		view.cy = baseCy + oy;
 		view.tilt = eTilt;
@@ -492,9 +459,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			let z = Z_SUN;
 			let o = 1;
 			if (b.orbit) {
-				const sat = entrance?.byBody.get(b);
-				const flight = sat ? fly(sat) : null;
-				const p = flight ?? place(b.orbit);
+				const p = place(b.orbit);
 				x = p.x;
 				y = p.y;
 				s *= p.scale;
@@ -502,19 +467,25 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				o = p.opacity;
 				b.fDepth = k * p.scale;
 				b.fOpacity = o;
-				if (entrance) o *= flight ? flight.planet : ringsShown();
+				if (entrance) {
+					// Popping in, with a little overshoot, once its ring has closed (or the belt has come).
+					const shown = F.pop(entrance.time, entrance.at.get(b) ?? 0);
+					s *= shown.scale;
+					o *= shown.opacity;
+				}
 				// A linked rock looked at comes to the top so its name (its post's title) can be read.
 				if (b.kind === 'rock' && (b === hovered || b === focused)) z = Z_SUN + Z_SPAN + 1;
 			} else if (b.moon) {
 				// Round its planet as the planet is drawn this frame, and at its depth; fading in after the entrance.
 				const of = b.moon.of;
-				// Turned as the rings and planets are (during the entrance, by the rotation it ends on).
-				const m = moonDirection(b.moon, t, entrance ? entrance.rot : rot, view.tilt);
+				// Turned as the rings and planets are. In the entrance it spins out from its planet a beat after it forms.
+				const out = entrance ? F.progress(entrance.time, (entrance.at.get(of) ?? 0) + F.MOON_DELAY, F.MOON_FOR) : 1;
+				const m = moonDirection(b.moon, t, rot - F.MOON_SPIN * (1 - F.easeOutCubic(out)), view.tilt);
 				const planetD = of.d0 * of.fScale;
-				const reach = moonReach(b.moon.dist, planetD);
+				const reach = moonReach(b.moon.dist, planetD) * F.easeOutCubic(out);
 				x = of.fx + m.ux * reach;
 				y = of.fy + m.uy * reach;
-				s = b.hover * of.fDepth;
+				s = b.hover * of.fDepth * (entrance ? Math.max(0, F.easeOutBack(out)) : 1);
 				if (b.hit) {
 					// Trim the hit area so it never reaches over the planet's disc.
 					const hs = round2(moonHitScale(Math.hypot(m.ux, m.uy) * reach, planetD / 2, (b.d0 * s) / 2, (b.hitD * s) / 2));
@@ -525,7 +496,12 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				}
 				// Looked at, it comes to the top so its name (its post's title) can be read.
 				z = b === hovered || b === focused ? Z_SUN + Z_SPAN + 1 : moonZ(of.z, m.front);
-				o = of.fOpacity * (entrance ? ringsShown() : 1);
+				o = of.fOpacity * clamp01(out / 0.3);
+			} else if (entrance) {
+				// The sun ignites: it swells past its size and settles.
+				const u = F.progress(entrance.time, F.SUN_AT, F.SUN_FOR);
+				s *= lerp(0.15, 1, Math.max(0, F.easeOutBack(u, 2.4)));
+				o = clamp01(u / 0.2);
 			}
 			b.fx = x;
 			b.fy = y;
@@ -567,9 +543,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			b.disc.y0 = y - drawn;
 			b.disc.y1 = y + drawn;
 			if (b.label && entrance && b.kind === 'planet') {
-				const sat = entrance.byBody.get(b);
-				const at = sat ? sat.start + sat.duration - ENTRANCE_LABEL_LEAD : ENTRANCE_RINGS_AT;
-				b.label.style.opacity = String(round2(easeFade(clamp01((entrance.time - at) / ENTRANCE_LABEL_FOR))));
+				const at = (entrance.at.get(b) ?? 0) + F.LABEL_DELAY;
+				b.label.style.opacity = String(round2(F.progress(entrance.time, at, F.LABEL_FOR)));
 			}
 			if (b.label) {
 				// Keep the name its normal size and inside the system's edges.
@@ -595,7 +570,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		separateNames();
 
 		// The rings turn with the system, round the sun's resting place: the SVGs carry the parallax.
-		const ringTurn = entrance ? entrance.rot : rot;
+		const ringTurn = rot;
 		if (eTilt !== ringTilt || R !== ringR || ringTurn !== ringRot) {
 			const ringView = { cx: baseCx, cy: baseCy, tilt: eTilt, R };
 			for (let i = 0; i < rings.length; i++) {
@@ -611,18 +586,16 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		// The belt goes round slowly, each layer at its own pace, turned and tipped as the rings are.
 		const beltView = { cx: baseCx, cy: baseCy, tilt: eTilt, R };
 		for (let i = 0; i < beltLayers.length; i++) {
-			const transform = planeTransform(beltView, beltAngle(i, t, ringTurn));
+			// In the entrance each layer sweeps in from behind its place.
+			const sweep = entrance ? F.BELT_SWEEP * (1 - F.easeOutCubic(beltShown(i))) : 0;
+			const transform = planeTransform(beltView, beltAngle(i, t, ringTurn) - sweep);
 			if (transform !== beltDrawn[i]) {
 				beltLayers[i].setAttribute('transform', transform);
 				beltDrawn[i] = transform;
 			}
 		}
 
-		if (entrance) {
-			const shown = String(round2(ringsShown()));
-			for (const svg of svgs) svg.style.opacity = shown;
-			for (const sat of entrance.sats) renderSat(sat);
-		}
+		if (entrance) renderEntrance(entrance);
 
 		const sx = round2(ox);
 		const sy = round2(oy);
@@ -670,170 +643,178 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	}
 
 
-	// ---- Entrance ----
-	/** How far the orbit plane has tipped back during the entrance, 0 (face-on) to 1 (the system's tilt). */
-	function tipped(): number {
-		return entrance ? easeTilt(clamp01((entrance.time - ENTRANCE_TILT_AT) / ENTRANCE_TILT_FOR)) : 1;
+	// ---- Entrance (src/world/formation.ts) ----
+	/** How far belt layer `i` has come in, 0 to 1. */
+	function beltShown(i: number): number {
+		return entrance ? F.progress(entrance.time, entrance.beltAt + i * F.BELT_STAGGER, F.BELT_FOR) : 1;
 	}
 
-	function ringsShown(): number {
-		return entrance ? easeFade(clamp01((entrance.time - ENTRANCE_RINGS_AT) / ENTRANCE_RINGS_FOR)) : 1;
+	function makeSpeck(body: Body | null, rand: () => number, fields: Omit<Speck, 'el' | 'body' | 'size'>): Speck {
+		const el = document.createElement('span');
+		el.setAttribute('aria-hidden', 'true');
+		const size = (body ? 3 : 3.5) + rand() * 3;
+		const color = SPECK_COLORS[Math.floor(rand() * SPECK_COLORS.length)];
+		el.style.cssText = `position:absolute;left:0;top:0;width:${round2(size)}px;height:${round2(size)}px;border-radius:50%;background:${color};box-shadow:0 0 ${round2(size * 1.4)}px ${round2(size * 0.3)}px ${color};pointer-events:none;opacity:0;will-change:transform,opacity`;
+		root.append(el);
+		return { el, body, size, ...fields };
 	}
 
-	/**
-	 * Where a satellite, and the planet it becomes, is now: a spiral in the orbit plane from its
-	 * place in the logo to the planet's starting place, while the plane tips back. At the end this
-	 * equals `project` for the loop's first frame. `scale` is the planet's; `size` is the diameter
-	 * both are drawn at, px; `planet` is how far the planet has faded in over the satellite.
-	 */
-	function fly(sat: Sat) {
-		const sunD = SUN_SIZE * R0;
-		const u = clamp01(((entrance?.time ?? Infinity) - sat.start) / sat.duration);
-		const reach = easeReach(u);
-		const a = sat.a0 + sat.sweep * (sat.body ? easeSweep(u) : reach);
-		const r0 = sat.r0 * sunD;
-		const r = lerp(r0, sat.body ? sat.to.r * view.R : r0 * ENTRANCE_SPARE_DRIFT, reach);
-		const sin = Math.sin(a);
-		// Depth (scale, dimming) grows as the plane tips; stacking follows the side from the start, as in the logo.
-		const depth = sin * tipped();
-		const satD = sat.size * sunD;
-		const size = lerp(satD, sat.body ? sat.body.d0 * (1 + 0.35 * depth) : satD * 0.5, reach);
-		return {
-			x: view.cx + r * Math.cos(a),
-			y: view.cy + r * sin * view.tilt,
-			scale: sat.body ? size / sat.body.d0 : 1,
-			size,
-			z: Math.round(Z_SUN + Z_SPAN * (r / view.R) * sin),
-			opacity: depth < 0 ? 0.7 + 0.3 * (1 + depth) : 1,
-			planet: easeFade(within(u, PLANET_FADE)),
-			u,
-		};
-	}
-
-	function renderSat(sat: Sat) {
-		const p = fly(sat);
-		const satD = sat.size * SUN_SIZE * R0;
-		const fade = sat.body ? within(p.u, SAT_FADE) : easeFade(p.u);
-		sat.el.style.transform = `translate(${round2(p.x - satD / 2)}px, ${round2(p.y - satD / 2)}px) scale(${round4(p.size / satD)})`;
-		sat.el.style.opacity = String(round2(p.opacity * (1 - fade)));
-		sat.el.style.zIndex = String(p.z);
-	}
-
-	/** Plan the entrance from the satellites in the page; null if none of them becomes a planet. */
-	function planEntrance(): Entrance | null {
-		const sats: Sat[] = [];
-		for (const el of satEls) {
-			const dx = parseFloat(el.style.getPropertyValue('--sx'));
-			const dy = parseFloat(el.style.getPropertyValue('--sy'));
-			const size = parseFloat(el.style.getPropertyValue('--sd'));
-			if (![dx, dy, size].every(Number.isFinite)) continue;
-			const body = bodies.find((b) => b.orbit && b.el.dataset.body === el.dataset.sat) ?? null;
-			const to = body?.orbit ? orbitAt(body.orbit, 0, 0) : { angle: 0, r: 0 };
-			sats.push({ el, body, a0: Math.atan2(dy, dx), r0: Math.hypot(dx, dy), size, to, sweep: 0, start: 0, duration: 0 });
+	/** Plan the entrance: when each body appears, where each ring starts drawing, and the specks. */
+	function planEntrance(): Entrance {
+		const rand = Math.random;
+		const at = new Map<Body, number>();
+		const sun = bodies.find((b) => b.kind === 'sun');
+		if (sun) at.set(sun, F.SUN_AT);
+		// The rings, inner to outer; each planet pops in as its ring closes.
+		const order = ringed.map((s, i) => i).sort((m, n) => ringed[m].orbit.a - ringed[n].orbit.a);
+		const ringAt: number[] = [];
+		const ringFrom: number[] = [];
+		order.forEach((ringIndex, n) => {
+			const section = ringed[ringIndex];
+			const when = F.planetAt(n);
+			ringAt[ringIndex] = F.ringStart(n);
+			// Where its planet will be when the ring closes, as a fraction of the ring's path, which
+			// starts at the orbit's nearest point and runs the way the planets go (by eccentric anomaly).
+			const { e, phase, speed } = section.orbit;
+			const nu = trueAnomaly(phase + speed * when, e);
+			const E = 2 * Math.atan(Math.sqrt((1 - e) / (1 + e)) * Math.tan(nu / 2));
+			ringFrom[ringIndex] = mod(E / TAU, 1);
+			const body = bodies.find((b) => b.kind === 'planet' && b.el.dataset.body === section.id);
+			if (body) at.set(body, when);
+		});
+		const beltAt = F.beltAt(ringed.length);
+		for (const b of bodies) {
+			if (b.kind === 'planet' && !at.has(b)) at.set(b, beltAt + F.ASTEROID_AFTER);
+			if (b.kind === 'rock') at.set(b, beltAt + F.ROCK_AFTER + Number(b.el.dataset.rock) * F.ROCK_STAGGER);
 		}
-		const flights = sats.filter((s) => s.body);
-		if (!flights.length) return null;
+		const hidden = new Set(bodies);
 
-		// Every planet turns the way the orbits do. The loop's starting rotation is chosen to make the
-		// turns as even as can be: the largest gap between the raw turns (mod one turn) is left out.
-		const raw = flights.map((s) => mod(s.to.angle - s.a0, TAU)).sort((m, n) => m - n);
-		let from = raw[0];
-		let gap = raw[0] + TAU - raw[raw.length - 1];
-		for (let i = 1; i < raw.length; i++) {
-			if (raw[i] - raw[i - 1] > gap) {
-				gap = raw[i] - raw[i - 1];
-				from = raw[i];
+		const specks: Speck[] = [];
+		for (let i = 0; i < F.DUST_COUNT; i++) {
+			const start = lerp(F.DUST_START[0], F.DUST_START[1], rand());
+			specks.push(
+				makeSpeck(null, rand, {
+					r0: 0.5 + rand() * 0.55,
+					a0: rand() * TAU,
+					sweep: 2.2 + rand() * 1.6,
+					dx: 0,
+					dy: 0,
+					start,
+					span: lerp(F.DUST_FALL[0], F.DUST_FALL[1], rand()),
+				}),
+			);
+		}
+		for (const b of bodies) {
+			if (b.kind !== 'planet') continue;
+			const when = at.get(b) ?? 0;
+			for (let q = 0; q < F.GATHER_SPECKS; q++) {
+				const a = (q / F.GATHER_SPECKS) * TAU + rand() * 1.2;
+				const dist = 1.5 + rand() * 0.9;
+				specks.push(
+					makeSpeck(b, rand, { r0: 0, a0: 0, sweep: 0, dx: Math.cos(a) * dist, dy: Math.sin(a) * dist * 0.8, start: when - F.GATHER_FOR, span: F.GATHER_FOR + 0.06 }),
+				);
 			}
 		}
-		const startRot = ENTRANCE_MIN_SWEEP - from;
 
-		// The outermost leaves first and flies longest, so they all arrive together.
-		flights.sort((m, n) => n.to.r - m.to.r);
-		flights.forEach((s, i) => {
-			s.sweep = mod(s.to.angle + startRot - s.a0, TAU);
-			s.start = ENTRANCE_HOLD + i * ENTRANCE_STAGGER;
-			s.duration = ENTRANCE_FLY + ENTRANCE_FLY_PER_RADIUS * s.to.r;
-		});
-		for (const s of sats) {
-			if (s.body) continue;
-			s.sweep = ENTRANCE_SPARE_TURN;
-			s.start = ENTRANCE_HOLD;
-			s.duration = ENTRANCE_SPARE_FOR;
-		}
-		return { sats, byBody: new Map(flights.map((s) => [s.body!, s])), rot: startRot, time: 0, controls: null };
+		// The sun's flash: a soft round light that spreads and fades as it ignites.
+		const flare = document.createElement('span');
+		flare.setAttribute('aria-hidden', 'true');
+		flare.style.cssText = `position:absolute;left:0;top:0;border-radius:50%;pointer-events:none;opacity:0;z-index:${Z_SUN + 1};background:radial-gradient(circle, rgb(255 255 255 / 0.95) 0%, rgb(220 205 255 / 0.55) 30%, rgb(156 229 255 / 0.18) 55%, rgb(156 229 255 / 0) 70%);will-change:transform,opacity`;
+		root.append(flare);
+
+		for (const b of bodies) b.el.style.pointerEvents = 'none';
+		for (const ring of rings) ring?.setAttribute('pathLength', '1');
+		const length = F.formationLength(ringed.length, beltLayers.length, root.querySelectorAll('[data-rock]').length, true);
+		return { time: 0, length, at, ringAt, ringFrom, beltAt, specks, flare, hidden };
 	}
 
-	function entranceLength(e: Entrance): number {
-		let end = ENTRANCE_RINGS_AT + ENTRANCE_RINGS_FOR;
-		for (const s of e.sats) {
-			end = Math.max(end, s.start + s.duration + (s.body ? ENTRANCE_LABEL_FOR - ENTRANCE_LABEL_LEAD : 0));
+	/** The entrance's own drawing, after the bodies: specks, the flash, rings drawing, the belt. */
+	function renderEntrance(e: Entrance) {
+		const time = e.time;
+		const k = view.R / R0;
+		for (const sp of e.specks) {
+			const u = F.progress(time, sp.start, sp.span);
+			let x: number;
+			let y: number;
+			let z: number;
+			if (!sp.body) {
+				// Falling in faster and faster, and turning faster as it nears the centre.
+				const r = lerp(sp.r0, 0.03, F.easeInQuad(u));
+				const a = sp.a0 + sp.sweep * u ** 1.6;
+				const p = project(a, r, view);
+				x = p.x;
+				y = p.y;
+				z = p.z;
+			} else {
+				// Gathering on a forming planet, from about its own size away.
+				const reach = sp.body.d0 * k * (1 - F.easeInQuad(u));
+				x = sp.body.fx + sp.dx * reach;
+				y = sp.body.fy + sp.dy * reach;
+				z = (sp.body.z || Z_SUN) + 1;
+			}
+			const o = u <= 0 || u >= 1 ? 0 : Math.min(1, u / 0.18, (1 - u) / 0.22);
+			sp.el.style.transform = `translate(${round2(x - sp.size / 2)}px, ${round2(y - sp.size / 2)}px)`;
+			sp.el.style.opacity = String(round2(o * 0.95));
+			sp.el.style.zIndex = String(z);
 		}
-		return end;
+		if (e.flare) {
+			// A haze gathers where the dust falls, then flashes as the sun ignites and fades out.
+			const gather = F.progress(time, 0.15, F.SUN_AT - 0.15);
+			const u = F.progress(time, F.SUN_AT, F.FLARE_FOR);
+			const d = SUN_SIZE * R0 * 1.6;
+			const scale = u > 0 ? lerp(0.45, 2.1, F.easeOutCubic(u)) : lerp(0.9, 0.45, F.easeInQuad(gather));
+			const o = u > 0 ? Math.max(0.3 * (1 - u / 0.08), Math.min(1, u / 0.08)) * (1 - u) ** 1.4 : 0.3 * gather;
+			e.flare.style.width = e.flare.style.height = `${round2(d)}px`;
+			e.flare.style.transform = `translate(${round2(view.cx - d / 2)}px, ${round2(view.cy - d / 2)}px) scale(${round4(scale)})`;
+			e.flare.style.opacity = String(round2(o));
+		}
+		// Each ring draws itself from its planet's place right round to it again (its path is 1 long).
+		for (let i = 0; i < rings.length; i++) {
+			const ring = rings[i];
+			if (!ring) continue;
+			const p = round4(F.easeInOutCubic(F.progress(time, e.ringAt[i] ?? 0, F.RING_FOR)));
+			ring.style.strokeDasharray = `${p} ${round4(1 - p)}`;
+			ring.style.strokeDashoffset = String(round4(-(e.ringFrom[i] ?? 0)));
+		}
+		for (let i = 0; i < beltLayers.length; i++) {
+			beltLayers[i].style.opacity = String(round2(F.easeOutCubic(beltShown(i))));
+		}
+		// A body can be pressed once it is there to see.
+		for (const b of e.hidden) {
+			if (time >= (e.at.get(b) ?? 0) + F.POP_FOR * 0.25 && (b.kind !== 'moon' || time >= (e.at.get(b.moon!.of) ?? 0) + F.MOON_DELAY)) {
+				b.el.style.removeProperty('pointer-events');
+				e.hidden.delete(b);
+			}
+		}
 	}
 
-	/** Finish or skip the entrance: the loop takes over from exactly where it ends. */
+	/** Finish or skip the entrance: everything it changed is put back, and the loop simply runs on. */
 	function endEntrance() {
 		if (!entrance) return;
-		const { controls, sats } = entrance;
-		rot = entrance.rot;
+		const e = entrance;
 		entrance = null;
-		controls?.stop();
-		t = 0;
-		// The orbits gather speed from rest.
-		speedFactor = 0;
-		last = null;
 		root.removeAttribute('data-entering');
-		for (const sat of sats) {
-			for (const prop of ['transform', 'opacity', 'z-index', '--d']) sat.el.style.removeProperty(prop);
+		for (const sp of e.specks) sp.el.remove();
+		e.flare?.remove();
+		for (const ring of rings) {
+			if (!ring) continue;
+			ring.removeAttribute('pathLength');
+			ring.style.removeProperty('stroke-dasharray');
+			ring.style.removeProperty('stroke-dashoffset');
 		}
-		for (const svg of svgs) svg.style.removeProperty('opacity');
+		for (const layer of beltLayers) layer.style.removeProperty('opacity');
 		for (const b of bodies) {
+			b.el.style.removeProperty('pointer-events');
 			b.label?.style.removeProperty('opacity');
-			b.tx = b.o = b.z = NaN;
 		}
 		render();
 		schedule();
 	}
 
-	// Any press skips the entrance. Captured on window, so the press itself reaches nothing else,
-	// except on the animations switch, which also does its job.
-	const onSwitch = (e: Event) => !!(e.target as Element | null)?.closest?.('[data-motion-switch]');
-	window.addEventListener(
-		'pointerdown',
-		(e) => {
-			swallowClick = false;
-			if (!entrance) return;
-			if (onSwitch(e)) {
-				endEntrance();
-				return;
-			}
-			e.stopPropagation();
-			swallowClick = true;
-			endEntrance();
-		},
-		{ capture: true, signal: events.signal },
-	);
-	window.addEventListener(
-		'click',
-		(e) => {
-			if (!swallowClick) return;
-			swallowClick = false;
-			e.preventDefault();
-			e.stopPropagation();
-		},
-		{ capture: true, signal: events.signal },
-	);
-	window.addEventListener(
-		'keydown',
-		(e) => {
-			swallowClick = false;
-			if (!entrance) return;
-			// Enter or Space on a focused link would follow it.
-			if ((e.key === 'Enter' || e.key === ' ') && !onSwitch(e)) e.preventDefault();
-			endEntrance();
-		},
-		{ capture: true, signal: events.signal },
-	);
+	// Any press or key skips the entrance to the settled, running system; the press itself goes on
+	// to do its job (a planet already showing follows its link; one not shown yet takes no presses).
+	window.addEventListener('pointerdown', () => endEntrance(), { capture: true, signal: events.signal });
+	window.addEventListener('keydown', () => endEntrance(), { capture: true, signal: events.signal });
 
 	// ---- Frame loop ----
 	function active(): boolean {
@@ -853,8 +834,14 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const dt = last === null ? 0 : clampDt((now - last) / 1000);
 		last = now;
 
+		if (entrance) {
+			entrance.time += dt;
+			if (entrance.time >= entrance.length) endEntrance();
+		}
 		if (motion) {
-			speedFactor = approach(speedFactor, active() ? HOVER_SPEED : 1, active() ? EASE_SLOW_DOWN : EASE_SPEED_UP, dt);
+			// Not slowed during the entrance: the rings drawing in are timed to meet their planets.
+			const slow = active() && !entrance;
+			speedFactor = approach(speedFactor, slow ? HOVER_SPEED : 1, slow ? EASE_SLOW_DOWN : EASE_SPEED_UP, dt);
 			t += dt * speedFactor;
 
 			if (dragging) {
@@ -880,13 +867,14 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		}
 
 		render();
-		if (motion) onFrame?.(now, scene);
+		// The sky's visitors wait for the entrance to finish.
+		if (motion && !entrance) onFrame?.(now, scene);
 		if (motion || !hoverSettled()) schedule();
 		else last = null;
 	}
 
 	function schedule() {
-		if (raf || entrance || !pageVisible || !onScreen) return;
+		if (raf || !pageVisible || !onScreen) return;
 		raf = requestAnimationFrame(frame);
 	}
 
@@ -1114,8 +1102,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	root.addEventListener('dragstart', (e) => e.preventDefault(), on);
 
 	/**
-	 * The script came too late for the entrance and the CSS fallback (SolarSystem.astro,
-	 * LogoSatellites.astro) is showing the settled system: let its fade finish rather than snap.
+	 * The script came too late for the entrance and the CSS fallback (SolarSystem.astro) is showing
+	 * the settled system: let its fade finish rather than snap.
 	 * The fallback only sets opacity, and holds the loop's own values once it ends.
 	 */
 	function settleFallback() {
@@ -1138,33 +1126,20 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	// A script that arrives after the CSS fallback finds the settled system already showing.
 	if (entranceWanted && motion && !front && performance.now() < ENTRANCE_TOO_LATE_MS) {
 		entrance = planEntrance();
-		if (entrance) root.setAttribute('data-entering', '');
+		root.setAttribute('data-entering', '');
 	}
 	// In the same task as the above, so nothing is painted in between. Only a late script leaves the
 	// fallback to finish; otherwise (no entrance planned) the settled system shows at once.
 	if (entranceWanted && !entrance && performance.now() >= ENTRANCE_TOO_LATE_MS) settleFallback();
 	else html.removeAttribute(ENTRANCE_ATTR);
 	layout();
-	if (entrance) {
-		const e = entrance;
-		const length = entranceLength(e);
-		e.controls = animate(0, length, {
-			duration: length,
-			ease: 'linear',
-			onUpdate: (time) => {
-				if (entrance !== e) return;
-				e.time = time;
-				render();
-			},
-			onComplete: () => {
-				if (entrance === e) endEntrance();
-			},
-		});
-	}
 	schedule();
 
 	return () => {
-		entrance?.controls?.stop();
+		if (entrance) {
+			for (const sp of entrance.specks) sp.el.remove();
+			entrance.flare?.remove();
+		}
 		entrance = null;
 		root.removeAttribute('data-entering');
 		html.removeAttribute(ENTRANCE_ATTR);

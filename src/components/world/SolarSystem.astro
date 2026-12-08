@@ -15,7 +15,6 @@ import {
 	Z_SPAN,
 	Z_SUN,
 } from '../../world/orbit';
-import LogoSatellites from './art/LogoSatellites.astro';
 import Moon from './art/Moon.astro';
 import Planet from './art/Planet.astro';
 import Rock from './art/Rock.astro';
@@ -157,8 +156,6 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 	>
 		<span class="disc" aria-hidden="true"><Sun glow /></span>
 	</a>
-
-	<LogoSatellites />
 
 	<!-- The near half of every ring, drawn over the sun so planets in front of it sit on their rings. -->
 	<svg
@@ -457,11 +454,11 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 	}
 
 	/*
-	 * The entrance (system.ts), decided before first paint by World.astro's inline script: until
-	 * the script takes over, the logo shows (LogoSatellites) and the planets and rings are hidden.
-	 * Should the script never run, the settled system fades in after a few seconds.
+	 * The entrance (system.ts, formation.ts), decided before first paint by World.astro's inline
+	 * script: until the script takes over and builds the system up, all of it (the sun too) is
+	 * hidden. Should the script never run, the settled system fades in after a few seconds.
 	 */
-	:global(html[data-entrance]) .body:not(.sun),
+	:global(html[data-entrance]) .body,
 	:global(html[data-entrance]) .rings {
 		animation: entrance-fallback 0.8s ease 3s both;
 	}
