@@ -81,6 +81,8 @@ const COMET_SIZE: readonly [number, number] = [0.55, 0.85];
 const COMET_PACE = 240;
 const COMET_MIN_TIME = 6;
 const COMET_TRIES = 24;
+/** No part of a comet's path comes nearer the sun's centre than this (times R; the sun's disc is 0.13). */
+const COMET_SUN_CLEAR = 0.16;
 
 const TAU = Math.PI * 2;
 const DEG = 180 / Math.PI;
@@ -251,7 +253,8 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 			const w = rand() * TAU;
 			const turn = rand() < 0.5 ? -1 : 1;
 			// Its plane: seen tipped between the planets' tilt and nearly face-on, then rolled a little.
-			const squash = lerp(Math.min(0.9, tilt * 1.4), 0.95, rand());
+			// Never flatter than 0.3, or after an edge-on drag an arm would run straight across the sun.
+			const squash = lerp(Math.max(0.3, Math.min(0.9, tilt * 1.4)), 0.95, rand());
 			const roll = (rand() - 0.5) * 0.7;
 			const cr = Math.cos(roll);
 			const sr = Math.sin(roll);
@@ -295,7 +298,10 @@ export function mountAmbient(layer: SVGSVGElement, opts: AmbientOptions): () => 
 			const m1 = meanOf(nu1);
 			const path = (u: number) => at(trueOf(lerp(m0, m1, u)));
 			// Its pace on screen: long crossings take longer, but never dawdle through the middle.
-			const length = samples((u) => at(lerp(nu0, nu1, u)), 48).reduce(
+			const seen = samples((u) => at(lerp(nu0, nu1, u)), 96);
+			// Nor may an arm cut across the sun's disc (seen flat, the arms come close to it).
+			if (seen.some((p) => Math.hypot(p.x - sun.x, p.y - sun.y) < R * COMET_SUN_CLEAR)) continue;
+			const length = seen.reduce(
 				(sum, p, n, all) => (n ? sum + Math.hypot(p.x - all[n - 1].x, p.y - all[n - 1].y) : 0),
 				0,
 			);

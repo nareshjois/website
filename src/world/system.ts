@@ -12,13 +12,13 @@ import {
 	moonReach,
 	moonZ,
 	type Orbit,
+	orbitAt,
 	planeTransform,
 	project,
 	ringFor,
 	rotToFront,
 	stepInertia,
 	trueAnomaly,
-	orbitAt,
 	type View,
 	Z_SPAN,
 	Z_SUN,
@@ -42,7 +42,7 @@ const SPECK_COLORS = ['#ece8ff', '#c9bfff', '#9ce5ff', '#ffc4ec', '#ffe6a8'];
 
 const TAU = Math.PI * 2;
 const mod = (n: number, m: number) => ((n % m) + m) % m;
-const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+const { clamp01 } = F;
 const lerp = (a: number, b: number, u: number) => a * (1 - u) + b * u;
 
 /** Radians of spin per px of horizontal drag. */
@@ -150,6 +150,8 @@ interface Body {
 	size: number;
 	/** Base diameter in px at the default layout. */
 	d0: number;
+	/** A planet's or the sun's hit pad across (its ::before), px before scaling. */
+	padD: number;
 	/** This frame: centre (px in the system), scale from depth alone and from depth and hover, and opacity from depth. */
 	fx: number;
 	fy: number;
@@ -192,6 +194,10 @@ interface Speck {
 	start: number;
 	span: number;
 	size: number;
+	/** Last written transform, opacity and stacking. */
+	tf: string;
+	o: number;
+	z: number;
 }
 
 /** The entrance (src/world/formation.ts): factors on the running system, all 1 by its end. */
@@ -223,6 +229,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	const save = (el: Element, attr: string) => saved.push([el, attr, el.getAttribute(attr)]);
 
 	const svgs = Array.from(root.querySelectorAll<SVGSVGElement>('[data-rings]'));
+	const beltSvgs = svgs.filter((svg) => svg.hasAttribute('data-belt'));
 	// Each clip keeps the near half (below the sun's centre) or, for the belt's far half, the far half.
 	const clips = Array.from(root.querySelectorAll<SVGRectElement>('[data-ring-clip]'));
 	// The belt has no ring.
@@ -233,6 +240,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	const beltDrawn = beltLayers.map(() => '');
 
 	const bodies: Body[] = [];
+	/** Each linked rock's belt layer. */
+	const rockLayer = new Map<Body, number>();
 	const byElement = new Map<Element, Body>();
 	function addBody(el: HTMLElement, kind: Body['kind'], orbit: Orbit | null, moon: Body['moon'], size: number) {
 		const label = el.querySelector<HTMLElement>('[data-label]');
@@ -245,8 +254,9 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			kind,
 			orbit,
 			moon,
-			hit: el.querySelector<HTMLElement>('[data-moon-hit]'),
+			hit: el.querySelector<HTMLElement>('[data-moon-hit], [data-rock-hit]'),
 			hitD: 0,
+			padD: 0,
 			hs: NaN,
 			size,
 			d0: 0,
@@ -296,6 +306,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		if (!spec) return;
 		const orbit: Orbit = { a: spec.r, e: 0, w: spec.angle, speed: BELT_LAYERS[spec.layer].speed, phase: 0 };
 		addBody(el, 'rock', orbit, null, spec.size);
+		rockLayer.set(bodies[bodies.length - 1], spec.layer);
 	});
 
 	for (const b of bodies) {
@@ -419,6 +430,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			clip.setAttribute('height', String(round2(far ? baseCy : height)));
 		}
 		ringTilt = NaN;
+		sizeFlare(entrance?.flare);
 		measureLabels();
 		render();
 	}
@@ -428,6 +440,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			b.labelHalf = b.text ? b.text.offsetWidth / 2 : 0;
 			b.labelH = b.text ? b.text.offsetHeight : 0;
 			b.hitD = b.hit ? b.hit.offsetWidth : 0;
+			b.padD = b.kind === 'planet' || b.kind === 'sun' ? parseFloat(getComputedStyle(b.el, '::before').width) || b.d0 : 0;
 			b.hs = NaN;
 			b.lx = NaN;
 		}
@@ -440,16 +453,40 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		return project(at.angle, at.r, view);
 	}
 
+	/**
+	 * A linked rock inside a planet's (or the sun's) big hit pad would lose every press to it: it
+	 * comes above that body, its own hit area trimmed to stop at the body's drawn disc (as a moon's
+	 * is), so the rock takes presses on itself and just round it, and the body still on its disc.
+	 * Planets and the sun are placed before the rocks each frame. Returns the rock's stacking.
+	 */
+	function rockOverPads(rock: Body, x: number, y: number, s: number, z: number): number {
+		let hs = 1;
+		const rockR = (rock.d0 * s) / 2;
+		const rockPad = (rock.hitD * s) / 2;
+		for (const big of bodies) {
+			if (big.kind !== 'planet' && big.kind !== 'sun') continue;
+			const dist = Math.hypot(x - big.fx, y - big.fy);
+			if (dist >= (big.padD * big.fScale) / 2 + rockPad) continue;
+			z = Math.max(z, (big.z || Z_SUN) + 1);
+			hs = Math.min(hs, moonHitScale(dist, (big.d0 * big.fScale) / 2, rockR, rockPad));
+		}
+		hs = round2(hs);
+		if (rock.hit && hs !== rock.hs) {
+			rock.hit.style.transform = `translate(-50%, -50%) scale(${hs})`;
+			rock.hs = hs;
+		}
+		return z;
+	}
+
 	function render() {
 		if (!width || !height) return;
-		const eTilt = tilt;
 		const R = tilt === ringTilt ? ringR : layoutFor(width, height, tilt).R;
 		view.cx = baseCx + ox;
 		view.cy = baseCy + oy;
-		view.tilt = eTilt;
+		view.tilt = tilt;
 		view.R = R;
 		scene.R = R;
-		scene.tilt = eTilt;
+		scene.tilt = tilt;
 		const k = R / R0;
 
 		for (const b of bodies) {
@@ -459,7 +496,12 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			let z = Z_SUN;
 			let o = 1;
 			if (b.orbit) {
-				const p = place(b.orbit);
+				let p: ReturnType<typeof project>;
+				if (entrance && b.kind === 'rock') {
+					// Riding its layer's sweep in.
+					const at = orbitAt(b.orbit, t, rot);
+					p = project(at.angle - F.BELT_SWEEP * (1 - F.easeOutCubic(beltShown(rockLayer.get(b) ?? 0))), at.r, view);
+				} else p = place(b.orbit);
 				x = p.x;
 				y = p.y;
 				s *= p.scale;
@@ -475,6 +517,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				}
 				// A linked rock looked at comes to the top so its name (its post's title) can be read.
 				if (b.kind === 'rock' && (b === hovered || b === focused)) z = Z_SUN + Z_SPAN + 1;
+				else if (b.kind === 'rock') z = rockOverPads(b, x, y, k * b.hover * p.scale * (entrance ? F.pop(entrance.time, entrance.at.get(b) ?? 0).scale : 1), z);
 			} else if (b.moon) {
 				// Round its planet as the planet is drawn this frame, and at its depth; fading in after the entrance.
 				const of = b.moon.of;
@@ -571,20 +614,22 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 
 		// The rings turn with the system, round the sun's resting place: the SVGs carry the parallax.
 		const ringTurn = rot;
-		if (eTilt !== ringTilt || R !== ringR || ringTurn !== ringRot) {
-			const ringView = { cx: baseCx, cy: baseCy, tilt: eTilt, R };
+		if (tilt !== ringTilt || R !== ringR || ringTurn !== ringRot) {
+			const ringView = { cx: baseCx, cy: baseCy, tilt: tilt, R };
 			for (let i = 0; i < rings.length; i++) {
 				const ring = ringFor(ringed[i].orbit, ringView, ringTurn);
 				rings[i]?.setAttribute('rx', String(ring.rx));
 				rings[i]?.setAttribute('ry', String(ring.ry));
 				rings[i]?.setAttribute('transform', ring.transform);
 			}
-			ringTilt = eTilt;
+			// The belt's rock strokes (SolarSystem.astro) grow and shrink with the drawn R, as the planets do.
+			if (R !== ringR) for (const svg of beltSvgs) svg.style.setProperty('--belt-k', String(round4(R / R0)));
+			ringTilt = tilt;
 			ringR = R;
 			ringRot = ringTurn;
 		}
 		// The belt goes round slowly, each layer at its own pace, turned and tipped as the rings are.
-		const beltView = { cx: baseCx, cy: baseCy, tilt: eTilt, R };
+		const beltView = { cx: baseCx, cy: baseCy, tilt: tilt, R };
 		for (let i = 0; i < beltLayers.length; i++) {
 			// In the entrance each layer sweeps in from behind its place.
 			const sweep = entrance ? F.BELT_SWEEP * (1 - F.easeOutCubic(beltShown(i))) : 0;
@@ -644,19 +689,24 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 
 
 	// ---- Entrance (src/world/formation.ts) ----
+	/** The sun's flash across, before its own scale. */
+	const flareD = () => SUN_SIZE * R0 * 1.6;
+	function sizeFlare(flare: HTMLElement | null | undefined) {
+		if (flare) flare.style.width = flare.style.height = `${round2(flareD())}px`;
+	}
 	/** How far belt layer `i` has come in, 0 to 1. */
 	function beltShown(i: number): number {
 		return entrance ? F.progress(entrance.time, entrance.beltAt + i * F.BELT_STAGGER, F.BELT_FOR) : 1;
 	}
 
-	function makeSpeck(body: Body | null, rand: () => number, fields: Omit<Speck, 'el' | 'body' | 'size'>): Speck {
+	function makeSpeck(body: Body | null, rand: () => number, fields: Omit<Speck, 'el' | 'body' | 'size' | 'tf' | 'o' | 'z'>): Speck {
 		const el = document.createElement('span');
 		el.setAttribute('aria-hidden', 'true');
 		const size = (body ? 3 : 3.5) + rand() * 3;
 		const color = SPECK_COLORS[Math.floor(rand() * SPECK_COLORS.length)];
 		el.style.cssText = `position:absolute;left:0;top:0;width:${round2(size)}px;height:${round2(size)}px;border-radius:50%;background:${color};box-shadow:0 0 ${round2(size * 1.4)}px ${round2(size * 0.3)}px ${color};pointer-events:none;opacity:0;will-change:transform,opacity`;
 		root.append(el);
-		return { el, body, size, ...fields };
+		return { el, body, size, tf: '', o: 0, z: NaN, ...fields };
 	}
 
 	/** Plan the entrance: when each body appears, where each ring starts drawing, and the specks. */
@@ -666,7 +716,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const sun = bodies.find((b) => b.kind === 'sun');
 		if (sun) at.set(sun, F.SUN_AT);
 		// The rings, inner to outer; each planet pops in as its ring closes.
-		const order = ringed.map((s, i) => i).sort((m, n) => ringed[m].orbit.a - ringed[n].orbit.a);
+		const order = ringed.map((_, i) => i).sort((m, n) => ringed[m].orbit.a - ringed[n].orbit.a);
 		const ringAt: number[] = [];
 		const ringFrom: number[] = [];
 		order.forEach((ringIndex, n) => {
@@ -685,7 +735,11 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const beltAt = F.beltAt(ringed.length);
 		for (const b of bodies) {
 			if (b.kind === 'planet' && !at.has(b)) at.set(b, beltAt + F.ASTEROID_AFTER);
-			if (b.kind === 'rock') at.set(b, beltAt + F.ROCK_AFTER + Number(b.el.dataset.rock) * F.ROCK_STAGGER);
+			// A rock pops in once its layer has mostly come in (and it rides the rest of the layer's sweep).
+			if (b.kind === 'rock') {
+				const layerIn = beltAt + (rockLayer.get(b) ?? 0) * F.BELT_STAGGER + F.BELT_FOR * F.ROCK_LAYER_IN;
+				at.set(b, Math.max(layerIn, beltAt + F.ROCK_AFTER) + Number(b.el.dataset.rock) * F.ROCK_STAGGER);
+			}
 		}
 		const hidden = new Set(bodies);
 
@@ -721,11 +775,18 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		flare.setAttribute('aria-hidden', 'true');
 		flare.style.cssText = `position:absolute;left:0;top:0;border-radius:50%;pointer-events:none;opacity:0;z-index:${Z_SUN + 1};background:radial-gradient(circle, rgb(255 255 255 / 0.95) 0%, rgb(220 205 255 / 0.55) 30%, rgb(156 229 255 / 0.18) 55%, rgb(156 229 255 / 0) 70%);will-change:transform,opacity`;
 		root.append(flare);
+		sizeFlare(flare);
 
-		for (const b of bodies) b.el.style.pointerEvents = 'none';
+		// Not there to see yet: nothing to press, nor for a screen reader to follow.
+		for (const b of bodies) {
+			b.el.style.pointerEvents = 'none';
+			b.el.inert = true;
+		}
 		for (const ring of rings) ring?.setAttribute('pathLength', '1');
-		const length = F.formationLength(ringed.length, beltLayers.length, root.querySelectorAll('[data-rock]').length, true);
-		return { time: 0, length, at, ringAt, ringFrom, beltAt, specks, flare, hidden };
+		const length = F.formationLength(ringed.length, beltLayers.length, root.querySelectorAll('[data-rock]').length);
+		let end = length;
+		for (const when of at.values()) end = Math.max(end, when + F.POP_FOR);
+		return { time: 0, length: end, at, ringAt, ringFrom, beltAt, specks, flare, hidden };
 	}
 
 	/** The entrance's own drawing, after the bodies: specks, the flash, rings drawing, the belt. */
@@ -734,6 +795,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		const k = view.R / R0;
 		for (const sp of e.specks) {
 			const u = F.progress(time, sp.start, sp.span);
+			// Not started yet, or done: hidden, and nothing to write once it is.
+			if ((u <= 0 || u >= 1) && sp.o === 0) continue;
 			let x: number;
 			let y: number;
 			let z: number;
@@ -752,21 +815,24 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				y = sp.body.fy + sp.dy * reach;
 				z = (sp.body.z || Z_SUN) + 1;
 			}
-			const o = u <= 0 || u >= 1 ? 0 : Math.min(1, u / 0.18, (1 - u) / 0.22);
-			sp.el.style.transform = `translate(${round2(x - sp.size / 2)}px, ${round2(y - sp.size / 2)}px)`;
-			sp.el.style.opacity = String(round2(o * 0.95));
-			sp.el.style.zIndex = String(z);
+			const o = u <= 0 || u >= 1 ? 0 : round2(Math.min(1, u / 0.18, (1 - u) / 0.22) * 0.95);
+			const tf = `translate(${round2(x - sp.size / 2)}px, ${round2(y - sp.size / 2)}px)`;
+			if (tf !== sp.tf) sp.el.style.transform = sp.tf = tf;
+			if (o !== sp.o) sp.el.style.opacity = String((sp.o = o));
+			if (z !== sp.z) sp.el.style.zIndex = String((sp.z = z));
 		}
 		if (e.flare) {
 			// A haze gathers where the dust falls, then flashes as the sun ignites and fades out.
 			const gather = F.progress(time, 0.15, F.SUN_AT - 0.15);
 			const u = F.progress(time, F.SUN_AT, F.FLARE_FOR);
-			const d = SUN_SIZE * R0 * 1.6;
+			const d = flareD();
 			const scale = u > 0 ? lerp(0.45, 2.1, F.easeOutCubic(u)) : lerp(0.9, 0.45, F.easeInQuad(gather));
 			const o = u > 0 ? Math.max(0.3 * (1 - u / 0.08), Math.min(1, u / 0.08)) * (1 - u) ** 1.4 : 0.3 * gather;
-			e.flare.style.width = e.flare.style.height = `${round2(d)}px`;
-			e.flare.style.transform = `translate(${round2(view.cx - d / 2)}px, ${round2(view.cy - d / 2)}px) scale(${round4(scale)})`;
-			e.flare.style.opacity = String(round2(o));
+			// Once it has faded, nothing more to write.
+			if (o > 0 || e.flare.style.opacity !== '0') {
+				e.flare.style.transform = `translate(${round2(view.cx - d / 2)}px, ${round2(view.cy - d / 2)}px) scale(${round4(scale)})`;
+				e.flare.style.opacity = String(round2(o));
+			}
 		}
 		// Each ring draws itself from its planet's place right round to it again (its path is 1 long).
 		for (let i = 0; i < rings.length; i++) {
@@ -783,6 +849,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		for (const b of e.hidden) {
 			if (time >= (e.at.get(b) ?? 0) + F.POP_FOR * 0.25 && (b.kind !== 'moon' || time >= (e.at.get(b.moon!.of) ?? 0) + F.MOON_DELAY)) {
 				b.el.style.removeProperty('pointer-events');
+				b.el.inert = false;
 				e.hidden.delete(b);
 			}
 		}
@@ -793,7 +860,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		if (!entrance) return;
 		const e = entrance;
 		entrance = null;
-		root.removeAttribute('data-entering');
+		clearTimeout(entranceGuard);
 		for (const sp of e.specks) sp.el.remove();
 		e.flare?.remove();
 		for (const ring of rings) {
@@ -805,10 +872,23 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		for (const layer of beltLayers) layer.style.removeProperty('opacity');
 		for (const b of bodies) {
 			b.el.style.removeProperty('pointer-events');
+			b.el.inert = false;
 			b.label?.style.removeProperty('opacity');
 		}
 		render();
 		schedule();
+	}
+
+	/**
+	 * A safety net: should the loop stop mid-entrance (a frame throws, or frames never come while
+	 * the page says it is visible), the system still ends up shown and pressable. Restarted from
+	 * where the entrance is whenever the page becomes visible again.
+	 */
+	let entranceGuard = 0;
+	function guardEntrance() {
+		clearTimeout(entranceGuard);
+		if (!entrance || !pageVisible) return;
+		entranceGuard = window.setTimeout(endEntrance, (entrance.length - entrance.time + 2) * 1000);
 	}
 
 	// Any press or key skips the entrance to the settled, running system; the press itself goes on
@@ -909,6 +989,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			pageVisible = document.visibilityState !== 'hidden';
 			if (pageVisible) schedule();
 			else pause();
+			guardEntrance();
 		},
 		on,
 	);
@@ -1126,7 +1207,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	// A script that arrives after the CSS fallback finds the settled system already showing.
 	if (entranceWanted && motion && !front && performance.now() < ENTRANCE_TOO_LATE_MS) {
 		entrance = planEntrance();
-		root.setAttribute('data-entering', '');
+		guardEntrance();
 	}
 	// In the same task as the above, so nothing is painted in between. Only a late script leaves the
 	// fallback to finish; otherwise (no entrance planned) the settled system shows at once.
@@ -1141,7 +1222,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			entrance.flare?.remove();
 		}
 		entrance = null;
-		root.removeAttribute('data-entering');
+		clearTimeout(entranceGuard);
 		html.removeAttribute(ENTRANCE_ATTR);
 		events.abort();
 		pause();

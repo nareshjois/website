@@ -58,7 +58,7 @@ const { title, description, image, type = 'website', current = null, home = fals
 				<Dock current={current ?? null} />
 			)
 		}
-		<div data-world-content class={home ? 'relative z-10' : 'relative z-10 max-[640px]:pb-[calc(5.75rem+env(safe-area-inset-bottom))]'}>
+		<div data-world-content class={home ? 'relative z-10' : 'relative z-10 max-[640px]:pb-[5.75rem]'}>
 			<main class={home ? '' : 'pt-24 px-4 max-[640px]:pt-8'}>
 				<slot />
 			</main>

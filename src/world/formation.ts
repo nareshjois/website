@@ -46,6 +46,8 @@ export const BELT_SWEEP = 1.3;
 /** Its linked rocks pop in as their layers arrive; the named asteroid last. */
 export const ROCK_AFTER = 0.3;
 export const ROCK_STAGGER = 0.07;
+/** How far (0 to 1) a rock's layer has come in before the rock pops in. */
+export const ROCK_LAYER_IN = 0.45;
 export const ASTEROID_AFTER = 0.55;
 
 export const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
@@ -62,9 +64,9 @@ export function easeOutBack(u: number, overshoot = 1.9): number {
 }
 
 /** A body popping in: scale (with overshoot) and opacity, from its start time. */
-export function pop(time: number, at: number): { scale: number; opacity: number; u: number } {
+export function pop(time: number, at: number): { scale: number; opacity: number } {
 	const u = progress(time, at, POP_FOR);
-	return { scale: Math.max(0, easeOutBack(u)), opacity: clamp01(u / 0.3), u };
+	return { scale: Math.max(0, easeOutBack(u)), opacity: clamp01(u / 0.3) };
 }
 
 /** When each ring starts to draw (in ring order, inner to outer). */
@@ -83,10 +85,10 @@ export function beltAt(rings: number): number {
 }
 
 /** The whole entrance's length, for `rings` rings, `layers` belt layers and `rocks` linked rocks. */
-export function formationLength(rings: number, layers: number, rocks: number, moons: boolean): number {
+export function formationLength(rings: number, layers: number, rocks: number): number {
 	const belt = beltAt(rings);
 	return Math.max(
-		planetAt(rings - 1) + Math.max(LABEL_DELAY + LABEL_FOR, moons ? MOON_DELAY + MOON_FOR : 0),
+		planetAt(rings - 1) + Math.max(LABEL_DELAY + LABEL_FOR, MOON_DELAY + MOON_FOR),
 		belt + Math.max(0, layers - 1) * BELT_STAGGER + BELT_FOR,
 		belt + ROCK_AFTER + Math.max(0, rocks - 1) * ROCK_STAGGER + POP_FOR,
 		belt + ASTEROID_AFTER + Math.max(POP_FOR, LABEL_DELAY + LABEL_FOR),

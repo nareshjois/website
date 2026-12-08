@@ -137,7 +137,7 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 								stroke={path.color}
 								stroke-linecap={path.cap}
 								vector-effect="non-scaling-stroke"
-								style={`stroke-width:calc((var(--R) * 0.6 + 140px) * ${path.width})`}
+								style={`stroke-width:calc((var(--R) * 0.6 + 140px) * var(--belt-k, 1) * ${path.width})`}
 							/>
 						))}
 					</g>
@@ -244,7 +244,7 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 							draggable="false"
 							style={style}
 						>
-							<span class="rock-hit" aria-hidden="true" />
+							<span class="rock-hit" data-rock-hit aria-hidden="true" />
 							<span class="disc" aria-hidden="true">
 								<Rock look={look} p={`rock-${i}`} />
 							</span>

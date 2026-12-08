@@ -171,6 +171,8 @@ export function moonReach(dist: number, planetD: number): number {
  * moon `moonR` px in radius. Never smaller than the moon itself, which wins on its own disc.
  */
 export function moonHitScale(offset: number, planetR: number, moonR: number, padR: number): number {
+	// No hit area yet (not shown, or popping in from nothing): nothing to trim.
+	if (!(padR > 0)) return 1;
 	return Math.min(1, Math.max(moonR, offset - planetR) / padR);
 }
 

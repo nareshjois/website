@@ -1,8 +1,8 @@
 ---
 /**
  * One quiet line under the page, part of the sky rather than a bar: the copyright and the GitHub
- * link, small and dimmed but readable. On phones the page's bottom padding (World.astro) already
- * keeps it clear of the dock.
+ * link, small and dimmed but readable. On phones the page's bottom padding (World.astro) keeps it
+ * clear of the dock; the safe-area inset is added once, here.
  */
 const today = new Date();
 ---
@@ -35,9 +35,7 @@ const today = new Date();
 		/* Dimmed, but well over 4.5:1 against the night sky behind it. */
 		color: rgb(226 220 255 / 0.78);
 		text-shadow: 0 1px 6px rgb(10 4 40 / 0.8);
-	}
-	/* Some air below a page's content; on the home page the system already ends at the footer. */
-	.site-footer {
+		/* Some air below a page's content; on the home page the system already ends at the footer. */
 		margin-top: 1.5rem;
 	}
 	:global(main:has(> [data-system])) + .site-footer {
