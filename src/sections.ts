@@ -15,8 +15,8 @@ export interface Section {
 	/** A belt of rocks (src/world/belt.ts) rather than a planet: no ring is drawn for its orbit. */
 	belt?: true;
 	/**
-	 * Its moons, each a link to one of the section's latest posts (newest first): as many as there
-	 * are posts, up to this many. Size is a fraction of R, like the planet's.
+	 * Its moons, each a link to one of the section's latest posts (newest first; for Photos, its
+	 * newest photos): as many as there are, up to this many. Size is a fraction of R, like the planet's.
 	 */
 	moons: readonly Moon[];
 	/** The section's colours on its own pages (listing, cards, post header), taken from its planet's art. */
@@ -97,8 +97,13 @@ export const SECTIONS: readonly Section[] = [
 		path: '/photos',
 		blurb: 'Photography portfolio',
 		orbit: { a: 0.475, e: 0.03, w: 6.2, speed: 0.24, phase: 4.1, size: 0.11 },
-		moons: [{ dist: 0.9, speed: 0.75, phase: 1.0, incline: -0.2, size: 0.027, look: 'craters', color: '#a8e2f8' }],
-		palette: { accent: '#a9e6fb', base: '#52bdec', mid: '#2f86c4', pop: '#8fd6f4', deep: '#24215c', panel: '#10213f' },
+		// Its moons link to the two newest photos (src/photos/data.ts), not to posts.
+		moons: [
+			{ dist: 0.9, speed: 0.75, phase: 1.0, incline: -0.2, size: 0.027, look: 'craters', color: '#d9e4f2' },
+			{ dist: 1.3, speed: 0.5, phase: 4.2, incline: 0.22, size: 0.022, look: 'banded', color: '#a8f0c8' },
+		],
+		// A small Earth: ocean, land, sunlit yellow.
+		palette: { accent: '#a8f0c8', base: '#2a7cc7', mid: '#5fd49a', pop: '#ffd36b', deep: '#16286e', panel: '#0f2240' },
 	},
 	{
 		id: 'sketches',

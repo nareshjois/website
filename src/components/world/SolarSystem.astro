@@ -1,5 +1,6 @@
 ---
 import { getCollection } from 'astro:content';
+import { PHOTOS, photoPath } from '../../photos/data';
 import { SECTIONS, SUN, SUN_SIZE, sectionForPost } from '../../sections';
 import { BELT_LAYERS, beltAngle, beltPaths, beltRocks, LINK_ROCKS, pickSeeded } from '../../world/belt';
 import {
@@ -30,14 +31,18 @@ const REF_H = 900;
 const ref = layoutFor(REF_W, REF_H);
 const frac = (value: number, of: number) => (value / of).toFixed(4);
 
-// Each section's latest posts, newest first: its moons link to them.
+// Each section's latest posts, newest first: its moons link to them. Photos' moons link to its newest photos.
 const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+const latestOf = (id: string): { href: string; title: string }[] =>
+	id === 'photos'
+		? PHOTOS.map((p) => ({ href: photoPath(p.id), title: p.title ?? `Photo, ${p.monthYear}` }))
+		: posts.filter((post) => sectionForPost(post.data) === id).map((post) => ({ href: `/blog/${post.id}/`, title: post.data.title }));
 
 const planets = SECTIONS.map((section) => {
 	const at = orbitAt(section.orbit, 0, 0);
 	const p = project(at.angle, at.r, ref);
 	const pos = `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--o:${p.opacity.toFixed(3)}`;
-	const latest = posts.filter((post) => sectionForPost(post.data) === section.id);
+	const latest = latestOf(section.id);
 	const moons = section.moons.slice(0, latest.length).map((moon, i) => {
 		// Its direction from the planet; the distance (moonReach) is worked out in CSS from the planet's size.
 		const m = moonDirection(moon, 0, 0, ref.tilt);
@@ -45,7 +50,7 @@ const planets = SECTIONS.map((section) => {
 		const x = p.x + m.ux * moonReach(moon.dist, section.orbit.size * ref.R);
 		return {
 			moon,
-			post: latest[i],
+			link: latest[i],
 			side: x < ref.cx ? 'west' : 'east',
 			style: `${pos};--ux:${m.ux.toFixed(4)};--uy:${m.uy.toFixed(4)};--un:${Math.hypot(m.ux, m.uy).toFixed(4)};--dist:${moon.dist};--clear:${MOON_CLEAR}px;--planet-size:${section.orbit.size};--z:${moonZ(p.z, m.front)};--size:${moon.size}`,
 		};
@@ -214,13 +219,13 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 						<span class="label-text">{section.name}</span>
 					</span>
 				</a>
-				{moons.map(({ moon, post, side, style }, i) => (
+				{moons.map(({ moon, link, side, style }, i) => (
 					<a
 						data-moon={section.id}
 						data-side={side}
-						href={`/blog/${post.id}/`}
+						href={link.href}
 						class="body moon"
-						aria-label={post.data.title}
+						aria-label={link.title}
 						draggable="false"
 						style={style}
 					>
@@ -229,7 +234,7 @@ const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
 							<Moon look={moon.look} color={moon.color} p={`moon-${section.id}-${i}`} />
 						</span>
 						<span class="label" data-label>
-							<span class="label-text">{post.data.title}</span>
+							<span class="label-text">{link.title}</span>
 						</span>
 					</a>
 				))}
