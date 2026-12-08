@@ -34,7 +34,7 @@ const hiddenPosts = posts.slice(1 + GRID_BATCH);
 ---
 
 <World title={`${section.name} : ${SITE_TITLE}`} description={section.blurb} current={section.id}>
-	<div class="flex flex-col items-center mx-auto text-white">
+	<div class="flex flex-col items-center mx-auto pb-4 text-white">
 		<div
 			data-header-sphere={section.id}
 			class="header-sphere mb-4"
@@ -70,6 +70,5 @@ const hiddenPosts = posts.slice(1 + GRID_BATCH);
 				</noscript>
 			)
 		}
-		<a href="/blog" class="mt-8 underline">All posts</a>
 	</div>
 </World>
