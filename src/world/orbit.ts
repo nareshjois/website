@@ -116,6 +116,54 @@ export function ringFor(orbit: Orbit, view: View, rot: number): { rx: number; ry
 	};
 }
 
+/**
+ * A moon's small orbit round its planet: a circle in the orbit plane, seen tipped by the view's
+ * tilt and then leaned by `incline`, so each moon's ellipse slants its own way.
+ */
+export interface MoonOrbit {
+	/** Distance from the planet's centre, in planet diameters. */
+	dist: number;
+	/** Radians per second. */
+	speed: number;
+	/** Angle at t = 0, radians. */
+	phase: number;
+	/** Lean of the drawn ellipse, radians (screen, clockwise). */
+	incline: number;
+}
+
+/**
+ * Where a moon is round its planet, per px of distance: multiply by `moonReach` for its offset
+ * from the planet's centre. The system's turn `rot` turns it too. `front`: on the near side,
+ * drawn over the planet.
+ */
+export function moonDirection(moon: MoonOrbit, t: number, rot: number, tilt: number): { ux: number; uy: number; front: boolean } {
+	const m = moon.phase + moon.speed * t + rot;
+	const x = Math.cos(m);
+	const y = Math.sin(m) * tilt;
+	const c = Math.cos(moon.incline);
+	const s = Math.sin(moon.incline);
+	return { ux: x * c - y * s, uy: x * s + y * c, front: Math.sin(m) > 0 };
+}
+
+/**
+ * A moon's distance from its planet's centre, px, for a planet drawn `planetD` px across: never
+ * so close that the moon's hit area (SolarSystem.astro) reaches over the planet on small screens.
+ */
+export function moonReach(dist: number, planetD: number): number {
+	return Math.max(dist * planetD, planetD / 2 + dist * MOON_CLEAR);
+}
+
+/** px per unit of a moon's `dist` kept clear between the planet's edge and the moon's centre. */
+export const MOON_CLEAR = 20;
+
+/** A moon's stacking: just above or below its planet, never crossing the sun's level. */
+export function moonZ(planetZ: number, front: boolean): number {
+	const z = planetZ + (front ? 1 : -1);
+	if (planetZ < Z_SUN) return Math.min(z, Z_SUN - 1);
+	if (planetZ > Z_SUN) return Math.max(z, Z_SUN + 1);
+	return z;
+}
+
 export function stepInertia(velocity: number): number {
 	const next = velocity * 0.94;
 	return Math.abs(next) < 1e-4 ? 0 : next;

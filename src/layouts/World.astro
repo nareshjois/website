@@ -169,13 +169,15 @@ const { title, description, image, type = 'website', current = null, home = fals
 	}
 
 	document.addEventListener('astro:before-preparation', (event) => {
-		const { from, to, signal } = event as TransitionBeforePreparationEvent;
+		const { from, to, signal, sourceElement } = event as TransitionBeforePreparationEvent;
 		const token = ++journey;
 		const fromBody = bodyAt(from);
 		const toBody = bodyAt(to);
-		travel = isHome(from) && toBody ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
+		// A moon on the home page is a link to a post: the camera flies in through the moon.
+		const moon = isHome(from) ? sourceElement?.closest('[data-system] [data-moon]') : null;
+		travel = isHome(from) && (toBody || moon) ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
 		travelBody = isHome(to) ? fromBody : toBody;
-		travelFrom = centreOf(focusBody(travelBody));
+		travelFrom = centreOf(moon ?? focusBody(travelBody));
 		// Set before the old page is captured, so planet names stay out of the flying snapshots.
 		if (travel) document.documentElement.dataset.travel = travel;
 		else delete document.documentElement.dataset.travel;

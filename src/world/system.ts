@@ -1,11 +1,14 @@
 import { animate, cubicBezier } from 'motion';
 import { LIGHT_ANGLE } from './shade';
-import { LAST_BODY_KEY, SECTIONS, SUN, SUN_SIZE } from '../sections';
+import { LAST_BODY_KEY, type Moon, SECTIONS, SUN, SUN_SIZE } from '../sections';
 import {
 	clampDt,
 	clampTilt,
 	isClick,
 	layoutFor,
+	moonDirection,
+	moonReach,
+	moonZ,
 	type Orbit,
 	orbitAt,
 	type OrbitPoint,
@@ -91,10 +94,11 @@ const MAX_VELOCITY = 0.1;
 const RELEASE_HOLD_MS = 90;
 /** Labels keep this far inside the system's edges, px. */
 const LABEL_PAD = 6;
-/** A name's height and its gap below the planet, px; and how far apart two names must be before a hidden one shows again. */
-const LABEL_H = 14;
+/** A name's gap below its body (SolarSystem.astro), px; and how far apart two names must be before a hidden one shows again. */
 const LABEL_DROP = 6.4;
 const LABEL_SPARE = 6;
+/** Smallest moon drawn, px across (SolarSystem.astro). */
+const MOON_MIN = 8;
 
 /* Easing rates, per second: higher is snappier. */
 const EASE_SLOW_DOWN = 3.2;
@@ -160,12 +164,22 @@ interface Body {
 	text: HTMLElement | null;
 	/** Planet shading, turned so the lit side faces the sun. */
 	shades: SVGElement[];
-	/** Null for the sun. */
+	kind: 'sun' | 'planet' | 'moon';
+	/** Planets only. */
 	orbit: Orbit | null;
+	/** Moons only: the moon's orbit and the planet it circles. */
+	moon: (Moon & { of: Body }) | null;
 	size: number;
 	/** Base diameter in px at the default layout. */
 	d0: number;
+	/** This frame: centre (px in the system), scale from depth alone and from depth and hover, and opacity from depth. */
+	fx: number;
+	fy: number;
+	fDepth: number;
+	fScale: number;
+	fOpacity: number;
 	labelHalf: number;
+	labelH: number;
 	/** This frame's name and disc boxes, px in the system, for keeping names clear; and whether the name is hidden. */
 	name: Box;
 	disc: Box;
@@ -179,6 +193,7 @@ interface Body {
 	o: number;
 	ls: number;
 	lx: number;
+	ly: number;
 	/** Shade rotation, whole degrees. */
 	sr: number;
 }
@@ -227,10 +242,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 
 	const bodies: Body[] = [];
 	const byElement = new Map<Element, Body>();
-	root.querySelectorAll<HTMLElement>('[data-body]').forEach((el) => {
-		const id = el.dataset.body;
-		const section = SECTIONS.find((s) => s.id === id);
-		if (!section && id !== SUN.id) return;
+	function addBody(el: HTMLElement, kind: Body['kind'], orbit: Orbit | null, moon: Body['moon'], size: number) {
 		const label = el.querySelector<HTMLElement>('[data-label]');
 		const body: Body = {
 			el,
@@ -238,10 +250,18 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			label,
 			text: label?.firstElementChild instanceof HTMLElement ? label.firstElementChild : null,
 			shades: Array.from(el.querySelectorAll<SVGElement>('[data-shade]')),
-			orbit: section?.orbit ?? null,
-			size: section?.orbit.size ?? SUN_SIZE,
+			kind,
+			orbit,
+			moon,
+			size,
 			d0: 0,
+			fx: 0,
+			fy: 0,
+			fDepth: 1,
+			fScale: 1,
+			fOpacity: 1,
 			labelHalf: 0,
+			labelH: 0,
 			name: { x0: 0, x1: 0, y0: 0, y1: 0 },
 			disc: { x0: 0, x1: 0, y0: 0, y1: 0 },
 			nameHidden: false,
@@ -253,10 +273,27 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			o: NaN,
 			ls: NaN,
 			lx: NaN,
+			ly: NaN,
 			sr: NaN,
 		};
 		bodies.push(body);
 		byElement.set(el, body);
+	}
+	root.querySelectorAll<HTMLElement>('[data-body]').forEach((el) => {
+		const id = el.dataset.body;
+		const section = SECTIONS.find((s) => s.id === id);
+		if (section) addBody(el, 'planet', section.orbit, null, section.orbit.size);
+		else if (id === SUN.id) addBody(el, 'sun', null, null, SUN_SIZE);
+	});
+	// Moons come after every planet, so each frame places a moon after its planet.
+	const moonCount = new Map<string, number>();
+	root.querySelectorAll<HTMLElement>('[data-moon]').forEach((el) => {
+		const id = el.dataset.moon ?? '';
+		const i = moonCount.get(id) ?? 0;
+		moonCount.set(id, i + 1);
+		const spec = SECTIONS.find((s) => s.id === id)?.moons[i];
+		const of = bodies.find((b) => b.kind === 'planet' && b.el.dataset.body === id);
+		if (spec && of) addBody(el, 'moon', null, { ...spec, of }, spec.size);
 	});
 
 	for (const b of bodies) {
@@ -278,8 +315,8 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	const satEls = Array.from(root.querySelectorAll<HTMLElement>('[data-sat]'));
 	for (const el of satEls) save(el, 'style');
 	const scene: SystemScene = {
-		sun: bodies.find((b) => !b.orbit)?.at ?? { x: 0, y: 0 },
-		bodies: bodies.map((b) => b.at),
+		sun: bodies.find((b) => b.kind === 'sun')?.at ?? { x: 0, y: 0 },
+		bodies: bodies.filter((b) => b.kind !== 'moon').map((b) => b.at),
 	};
 	// The system's place in the viewport, for the scene: measured with the layout, not per frame.
 	let rootX = 0;
@@ -367,7 +404,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		R0 = base.R;
 		if (!userTilted) tilt = tiltTarget = base.tilt;
 		for (const b of bodies) {
-			b.d0 = b.size * R0;
+			b.d0 = b.kind === 'moon' ? Math.max(MOON_MIN, b.size * R0) : b.size * R0;
 			b.el.style.setProperty('--d', `${round2(b.d0)}px`);
 			b.tx = NaN;
 		}
@@ -388,6 +425,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	function measureLabels() {
 		for (const b of bodies) {
 			b.labelHalf = b.text ? b.text.offsetWidth / 2 : 0;
+			b.labelH = b.text ? b.text.offsetHeight : 0;
 			b.lx = NaN;
 		}
 	}
@@ -425,7 +463,25 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				s *= p.scale;
 				z = p.z;
 				o = p.opacity;
+				b.fDepth = k * p.scale;
+				b.fOpacity = o;
 				if (entrance) o *= flight ? flight.planet : ringsShown();
+			} else if (b.moon) {
+				// Round its planet as the planet is drawn this frame, and at its depth; fading in after the entrance.
+				const of = b.moon.of;
+				const m = moonDirection(b.moon, t, rot, view.tilt);
+				const reach = moonReach(b.moon.dist, of.d0 * of.fScale);
+				x = of.fx + m.ux * reach;
+				y = of.fy + m.uy * reach;
+				s = b.hover * of.fDepth;
+				// Looked at, it comes to the top so its name (its post's title) can be read.
+				z = b === hovered || b === focused ? Z_SUN + Z_SPAN + 1 : moonZ(of.z, m.front);
+				o = of.fOpacity * (entrance ? ringsShown() : 1);
+			}
+			b.fx = x;
+			b.fy = y;
+			b.fScale = s;
+			if (b.kind !== 'sun') {
 				// Turn the shading so the lit side faces the sun.
 				const toSun = (Math.atan2(view.cy - y, view.cx - x) * 180) / Math.PI;
 				const sr = Math.round(toSun - LIGHT_ANGLE);
@@ -461,7 +517,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 			b.disc.x1 = x + drawn;
 			b.disc.y0 = y - drawn;
 			b.disc.y1 = y + drawn;
-			if (b.label && entrance) {
+			if (b.label && entrance && b.kind === 'planet') {
 				const sat = entrance.byBody.get(b);
 				const at = sat ? sat.start + sat.duration - ENTRANCE_LABEL_LEAD : ENTRANCE_RINGS_AT;
 				b.label.style.opacity = String(round2(easeFade(clamp01((entrance.time - at) / ENTRANCE_LABEL_FOR))));
@@ -471,17 +527,20 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 				const min = LABEL_PAD + b.labelHalf;
 				const max = width - LABEL_PAD - b.labelHalf;
 				const lx = round2(min > max ? width / 2 - x : Math.min(max, Math.max(min, x)) - x);
-				if (sc !== b.ls || lx !== b.lx) {
-					b.label.style.transform = `scale(${round4(1 / sc)}) translateX(${lx}px)`;
+				// A moon's name that would run off the bottom goes above it instead.
+				const below = b.disc.y1 + LABEL_DROP;
+				const ly = b.kind === 'moon' && below + b.labelH > height - LABEL_PAD ? round2(b.disc.y0 - LABEL_DROP - b.labelH - below) : 0;
+				if (sc !== b.ls || lx !== b.lx || ly !== b.ly) {
+					b.label.style.transform = `scale(${round4(1 / sc)}) translate(${lx}px, ${ly}px)`;
 					b.ls = sc;
 					b.lx = lx;
+					b.ly = ly;
 				}
 				const cx = x + lx;
-				const top = b.disc.y1 + LABEL_DROP;
 				b.name.x0 = cx - b.labelHalf;
 				b.name.x1 = cx + b.labelHalf;
-				b.name.y0 = top;
-				b.name.y1 = top + LABEL_H;
+				b.name.y0 = below + ly;
+				b.name.y1 = below + ly + b.labelH;
 			}
 		}
 		separateNames();
@@ -522,23 +581,26 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	}
 
 	/**
-	 * A name that a nearer planet or its name would cover fades out (CSS) until it is clear again,
-	 * unless its planet is hovered or focused. Only the names' opacity changes.
+	 * A planet's name that a nearer planet or name (or a looked-at moon's name) would cover fades
+	 * out (CSS) until it is clear again, unless its planet is hovered or focused. Only the names'
+	 * opacity changes.
 	 */
 	function separateNames() {
 		if (entrance) return;
 		const lookedAt = (b: Body) => b === hovered || b === focused;
 		for (let i = 0; i < bodies.length; i++) {
 			const b = bodies[i];
-			if (!b.text) continue;
+			// A moon's name shows only while it is looked at, and then nothing hides it.
+			if (!b.text || b.kind === 'moon') continue;
 			const spare = b.nameHidden ? LABEL_SPARE : 0;
 			let hide = false;
 			if (!lookedAt(b)) {
 				for (let j = 0; j < bodies.length && !hide; j++) {
 					const o = bodies[j];
 					// Only what is drawn over this name: nearer (on a tie, later in the page), or looked at.
-					if (o === b || (!lookedAt(o) && (o.z < b.z || (o.z === b.z && j < i)))) continue;
-					hide = overlaps(b.name, o.disc, spare) || (!!o.text && !o.nameHidden && overlaps(b.name, o.name, spare));
+					if (o === b || (!lookedAt(o) && (o.kind === 'moon' || o.z < b.z || (o.z === b.z && j < i)))) continue;
+					// A moon is too small to hide a name behind; only its own shown name can.
+					hide = (o.kind !== 'moon' && overlaps(b.name, o.disc, spare)) || (!!o.text && !o.nameHidden && overlaps(b.name, o.name, spare));
 				}
 			}
 			if (hide !== b.nameHidden) {
@@ -835,7 +897,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 		'pointerover',
 		(e) => {
 			if (e.pointerType === 'touch' || pointerId !== null) return;
-			const el = (e.target as Element).closest('[data-body]');
+			const el = (e.target as Element).closest('[data-body], [data-moon]');
 			setHover(el ? (byElement.get(el) ?? null) : null);
 		},
 		on,
@@ -852,7 +914,7 @@ export function mountSystem(root: HTMLElement, onFrame?: (now: number | null, sc
 	root.addEventListener(
 		'focusin',
 		(e) => {
-			const el = (e.target as Element).closest('[data-body]');
+			const el = (e.target as Element).closest('[data-body], [data-moon]');
 			// Only keyboard focus: a mouse press also focuses a link, and that must not slow the system.
 			focused = el && el.matches(':focus-visible') ? (byElement.get(el) ?? null) : null;
 			schedule();

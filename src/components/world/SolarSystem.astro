@@ -1,7 +1,9 @@
 ---
-import { SECTIONS, SUN, SUN_SIZE } from '../../sections';
-import { layoutFor, orbitAt, project, ringFor, Z_SUN } from '../../world/orbit';
+import { getCollection } from 'astro:content';
+import { SECTIONS, SUN, SUN_SIZE, sectionForPost } from '../../sections';
+import { layoutFor, MOON_CLEAR, moonDirection, moonZ, orbitAt, project, ringFor, Z_SUN } from '../../world/orbit';
 import LogoSatellites from './art/LogoSatellites.astro';
+import Moon from './art/Moon.astro';
 import Planet from './art/Planet.astro';
 import Sun from './art/Sun.astro';
 
@@ -15,12 +17,27 @@ const REF_H = 900;
 const ref = layoutFor(REF_W, REF_H);
 const frac = (value: number, of: number) => (value / of).toFixed(4);
 
+// Each section's latest posts, newest first: its moons link to them.
+const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+
 const planets = SECTIONS.map((section) => {
 	const at = orbitAt(section.orbit, 0, 0);
 	const p = project(at.angle, at.r, ref);
+	const pos = `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--o:${p.opacity.toFixed(3)}`;
+	const latest = posts.filter((post) => sectionForPost(post.data) === section.id);
+	const moons = section.moons.slice(0, latest.length).map((moon, i) => {
+		// Its direction from the planet; the distance (moonReach) is worked out in CSS from the planet's size.
+		const m = moonDirection(moon, 0, 0, ref.tilt);
+		return {
+			moon,
+			post: latest[i],
+			style: `${pos};--ux:${m.ux.toFixed(4)};--uy:${m.uy.toFixed(4)};--dist:${moon.dist};--clear:${MOON_CLEAR}px;--planet-size:${section.orbit.size};--z:${moonZ(p.z, m.front)};--size:${moon.size}`,
+		};
+	});
 	return {
 		section,
-		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--z:${p.z};--o:${p.opacity.toFixed(3)};--size:${section.orbit.size};view-transition-name:body-${section.id}`,
+		moons,
+		style: `${pos};--z:${p.z};--size:${section.orbit.size};view-transition-name:body-${section.id}`,
 	};
 });
 
@@ -87,15 +104,27 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 	</svg>
 
 	{
-		planets.map(({ section, style }) => (
-			<a data-body={section.id} href={section.path} class="body" draggable="false" style={style}>
-				<span class="disc" aria-hidden="true">
-					<Planet id={section.id} />
-				</span>
-				<span class="label" data-label>
-					<span class="label-text">{section.name}</span>
-				</span>
-			</a>
+		planets.map(({ section, moons, style }) => (
+			<>
+				<a data-body={section.id} href={section.path} class="body" draggable="false" style={style}>
+					<span class="disc" aria-hidden="true">
+						<Planet id={section.id} />
+					</span>
+					<span class="label" data-label>
+						<span class="label-text">{section.name}</span>
+					</span>
+				</a>
+				{moons.map(({ moon, post, style }, i) => (
+					<a data-moon={section.id} href={`/blog/${post.id}/`} class="body moon" draggable="false" style={style}>
+						<span class="disc" aria-hidden="true">
+							<Moon look={moon.look} color={moon.color} p={`moon-${section.id}-${i}`} />
+						</span>
+						<span class="label" data-label>
+							<span class="label-text">{post.data.title}</span>
+						</span>
+					</a>
+				))}
+			</>
 		))
 	}
 </nav>
@@ -193,6 +222,45 @@ const rings = SECTIONS.map((section) => ({ id: section.id, ...ringFor(section.or
 		aspect-ratio: 1;
 		transform: translate(-50%, -50%);
 		border-radius: 50%;
+	}
+	/*
+	 * A moon sits beside its planet, in direction --ux, --uy and as far as moonReach
+	 * (src/world/orbit.ts) puts it, and is never under 8px across.
+	 */
+	.moon {
+		--d: max(8px, var(--R) * var(--size));
+		--planet-d: calc(var(--R) * var(--planet-size));
+		--reach: max(var(--dist) * var(--planet-d), var(--planet-d) / 2 + var(--dist) * var(--clear));
+		left: calc(var(--edge) + (100% - 2 * var(--edge)) * var(--x) + var(--ux) * var(--reach));
+		top: calc(100% * var(--y) + var(--uy) * var(--reach));
+	}
+	/* Comfortable for a finger without covering much of its planet; where they overlap, the nearer takes the press. */
+	.moon::before {
+		width: max(100% + 0.75rem, 2rem);
+	}
+	/* A moon's name is its post's title: shown only while it is hovered or focused, wrapped if long. */
+	.moon .label {
+		visibility: hidden;
+	}
+	.moon:hover .label,
+	.moon:focus-visible .label {
+		visibility: visible;
+	}
+	/* Looked at, a moon comes to the top so its name can be read (system.ts does the same when live). */
+	.system:not([data-live]) .moon:is(:hover, :focus-visible) {
+		z-index: 1501;
+	}
+	.moon .label-text {
+		flex: none;
+		width: max-content;
+		max-width: min(15rem, calc(100vw - 2rem));
+		white-space: normal;
+		text-align: center;
+		line-height: 1.25;
+		/* A soft backing: it may sit over the bright sun. */
+		padding: 0.2rem 0.45rem;
+		border-radius: 0.4rem;
+		background: rgb(14 10 40 / 0.55);
 	}
 	.system[data-live] .body {
 		left: 0;
