@@ -1,7 +1,6 @@
 // @ts-check
 
 import mdx from '@astrojs/mdx';
-import react from '@astrojs/react';
 import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
@@ -12,7 +11,7 @@ import { remarkContentImages } from './src/plugins/remark-content-images.mjs';
 // https://astro.build/config
 export default defineConfig({
   site: 'https://nareshjois.com',
-  integrations: [react(), mdx(), sitemap()],
+  integrations: [mdx(), sitemap()],
 
   redirects: {
       '/blog/2013-a-year-in-movies': '/blog/2013/2013-a-year-in-movies',
