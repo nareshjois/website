@@ -1,0 +1,520 @@
+---
+/**
+ * The sky behind every page, far to near: the gradient, distant galaxies, nebulae and three
+ * star layers. Everything is drawn here as inline SVG from fixed seeds, so the sky is the same
+ * on every page and every build and does not jump while travelling between pages.
+ *
+ * Stars are placed in percentages of the viewport with radii in px, so they spread over any
+ * screen without stretching; the less important ones are dropped on small screens (data-tier).
+ * Galaxies and nebulae are separate pictures sized in vmax, so they keep their shape.
+ *
+ * `full` (home) moves each layer with the pointer by its depth (--px/--py, set on each layer
+ * by the home system); `calm` (every other page) keeps only the far layers, still, with slower drift.
+ */
+interface Props {
+	variant: 'full' | 'calm';
+}
+
+const { variant } = Astro.props;
+const full = variant === 'full';
+
+/** mulberry32: small, fast, and the same everywhere. */
+function seeded(seed: number) {
+	let s = seed;
+	return () => {
+		s = (s + 0x6d2b79f5) | 0;
+		let t = Math.imul(s ^ (s >>> 15), 1 | s);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/* ---- Stars ---- */
+
+const STAR_TINTS = ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#d9f7ff', '#c9e4ff', '#ffe9c7', '#f6d6ff'];
+
+interface Star {
+	x: number;
+	y: number;
+	r: number;
+	o: number;
+	tint: string;
+	tier: number;
+}
+
+/** Tier 0 shows everywhere; higher tiers fill in on wider screens (see the CSS), keeping density even. */
+function tierOf(i: number, count: number) {
+	const f = i / count;
+	return f < 0.3 ? 0 : f < 0.55 ? 1 : f < 0.8 ? 2 : 3;
+}
+
+function makeStars(seed: number, count: number, rMin: number, rMax: number, oMin: number, oMax: number): Star[] {
+	const rand = seeded(seed);
+	return Array.from({ length: count }, (_, i) => ({
+		x: r2(rand() * 100),
+		y: r2(rand() * 100),
+		r: r2(rMin + (rMax - rMin) * rand() ** 2),
+		o: r2(oMin + (oMax - oMin) * rand()),
+		tint: STAR_TINTS[Math.floor(rand() * STAR_TINTS.length)],
+		tier: tierOf(i, count),
+	}));
+}
+
+const starLayers = [
+	{ name: 'far', depth: 0.3, stars: makeStars(11, 150, 0.45, 0.95, 0.3, 0.7) },
+	{ name: 'mid', depth: 0.45, stars: makeStars(23, 70, 0.75, 1.3, 0.5, 0.85) },
+	{ name: 'near', depth: 0.6, stars: makeStars(37, 26, 1.1, 1.7, 0.65, 0.95) },
+].filter((layer) => full || layer.name === 'far');
+
+/** Twinkling stars: dots and four-point sparkles, each a small element of its own. */
+function makeTwinkles(seed: number, count: number, sMin: number, sMax: number) {
+	const rand = seeded(seed);
+	return Array.from({ length: count }, (_, i) => ({
+		x: r2(2 + rand() * 96),
+		y: r2(2 + rand() * 96),
+		size: r1(sMin + (sMax - sMin) * rand()),
+		sparkle: rand() < 0.45,
+		duration: r1(3 + rand() * 5),
+		delay: r1(-rand() * 8),
+		low: r2(0.2 + rand() * 0.25),
+		tint: STAR_TINTS[Math.floor(rand() * STAR_TINTS.length)],
+		tier: tierOf(i, count),
+	}));
+}
+const twinkles: Record<string, ReturnType<typeof makeTwinkles>> = {
+	mid: makeTwinkles(41, 10, 4, 7),
+	near: makeTwinkles(53, 8, 7, 13),
+};
+
+/* ---- Shapes ---- */
+
+interface Puff {
+	x: number;
+	y: number;
+	r: number;
+}
+
+/**
+ * A flat, lumpy cloud: overlapping circles spread along an ellipse, bigger towards the middle.
+ * Drawn as one group with one opacity, so the overlaps merge into a single shape.
+ */
+function cloud(rand: () => number, cx: number, cy: number, rx: number, ry: number, count: number): Puff[] {
+	return Array.from({ length: count }, () => {
+		const a = rand() * Math.PI * 2;
+		const d = Math.sqrt(rand()) * 0.78;
+		return {
+			x: r1(cx + Math.cos(a) * rx * d),
+			y: r1(cy + Math.sin(a) * ry * d),
+			r: r1(ry * (0.35 + 0.5 * (1 - d)) * (0.75 + rand() * 0.5)),
+		};
+	});
+}
+
+/* ---- Nebulae: flat layered clouds, soft only at their outer haze ---- */
+
+interface Nebula {
+	id: string;
+	/** Centre, % of the viewport. */
+	x: number;
+	y: number;
+	/** Width in vmax. */
+	size: number;
+	/** Seconds per drift loop on the home page. */
+	drift: number;
+	dx: string;
+	dy: string;
+	turn: string;
+	haze: string;
+	clouds: [string, string, string];
+	core: string;
+	seed: number;
+}
+
+const NEBULAE: Nebula[] = [
+	{ id: 'violet', x: 6, y: 4, size: 74, drift: 180, dx: '2.5vmax', dy: '1.6vmax', turn: '3deg', haze: '#9850ff', clouds: ['#6a3cff', '#b620b4', '#8e3fd5'], core: '#ff9be0', seed: 101 },
+	{ id: 'blue', x: 97, y: 52, size: 62, drift: 240, dx: '-2vmax', dy: '2.2vmax', turn: '-4deg', haze: '#2f6fe0', clouds: ['#46b2e8', '#5a4cf0', '#2a8fd8'], core: '#b8f0ff', seed: 202 },
+	{ id: 'rose', x: 10, y: 100, size: 66, drift: 140, dx: '2.2vmax', dy: '-1.8vmax', turn: '2.5deg', haze: '#b620b4', clouds: ['#e05ad0', '#7a1c7c', '#9850ff'], core: '#ffc2ea', seed: 303 },
+];
+
+function nebulaArt(n: Nebula) {
+	const rand = seeded(n.seed);
+	const jitter = (span: number) => (rand() - 0.5) * span;
+	return {
+		turn: Math.round(rand() * 180),
+		clouds: [
+			{ puffs: cloud(rand, 250, 250, 215, 95, 26), fill: n.clouds[0], opacity: 0.2 },
+			{ puffs: cloud(rand, 250 + jitter(80), 250 + jitter(30), 160, 66, 20), fill: n.clouds[1], opacity: 0.24 },
+			{ puffs: cloud(rand, 250 + jitter(90), 250 + jitter(30), 95, 38, 13), fill: n.clouds[2], opacity: 0.3 },
+		],
+		core: { x: r1(250 + jitter(60)), y: r1(250 + jitter(40)), r: r1(50 + rand() * 20) },
+		specks: Array.from({ length: 10 }, () => ({
+			x: r1(250 + jitter(300)),
+			y: r1(250 + jitter(180)),
+			r: r1(0.9 + rand() * 1.6),
+			o: r2(0.45 + rand() * 0.45),
+		})),
+	};
+}
+const nebulae = NEBULAE.map((n) => ({ ...n, art: nebulaArt(n) }));
+
+/* ---- Distant galaxies ---- */
+
+type GalaxyKind = 'spiral' | 'smudge' | 'edge';
+
+/** Where galaxies may sit (% ranges), kept clear of the middle of the screen. */
+const GALAXY_ZONES: Array<{ kind: GalaxyKind; x: [number, number]; y: [number, number]; scale: number }> = [
+	{ kind: 'spiral', x: [74, 88], y: [8, 20], scale: 1.25 },
+	{ kind: 'smudge', x: [16, 28], y: [30, 42], scale: 0.7 },
+	{ kind: 'edge', x: [62, 74], y: [80, 90], scale: 1 },
+	{ kind: 'spiral', x: [4, 14], y: [64, 76], scale: 0.8 },
+	{ kind: 'smudge', x: [86, 95], y: [76, 88], scale: 0.55 },
+];
+
+const GALAXY_TINTS = [
+	{ arm: '#9ee5ff', haze: '#5a7dff', core: '#fff6e4' },
+	{ arm: '#ff9be0', haze: '#9850ff', core: '#fff0f6' },
+	{ arm: '#c4b5ff', haze: '#6a3cff', core: '#fffbe8' },
+];
+
+type Point = [number, number];
+
+/** One arm of a spiral: a band that winds outwards and thins to a point. */
+function spiralArm(turn: number, width: number, steps = 22) {
+	const outer: Point[] = [];
+	const inner: Point[] = [];
+	for (let i = 0; i <= steps; i++) {
+		const t = i / steps;
+		const a = turn + t * 2.9;
+		const r = 5 + t * 36;
+		const w = width * (1 - t) + 0.8;
+		outer.push([Math.cos(a) * (r + w / 2), Math.sin(a) * (r + w / 2)]);
+		inner.push([Math.cos(a) * (r - w / 2), Math.sin(a) * (r - w / 2)]);
+	}
+	const pts = [...outer, ...inner.reverse()];
+	return `M${pts.map(([x, y]) => `${r1(x)} ${r1(y)}`).join('L')}Z`;
+}
+
+const galaxies = GALAXY_ZONES.map((zone, i) => {
+	const rand = seeded(500 + i * 17);
+	const tint = GALAXY_TINTS[i % GALAXY_TINTS.length];
+	return {
+		...zone,
+		i,
+		tint,
+		x: r2(zone.x[0] + (zone.x[1] - zone.x[0]) * rand()),
+		y: r2(zone.y[0] + (zone.y[1] - zone.y[0]) * rand()),
+		angle: Math.round(rand() * 360),
+		tilt: r2(0.4 + rand() * 0.25),
+		arms: [spiralArm(0, 11), spiralArm(Math.PI, 11)],
+		glows: [spiralArm(0.2, 24), spiralArm(Math.PI + 0.2, 24)],
+		clusters: Array.from({ length: 7 }, () => {
+			const a = rand() * Math.PI * 2;
+			const r = 12 + rand() * 28;
+			return { x: r1(Math.cos(a) * r), y: r1(Math.sin(a) * r), r: r1(0.8 + rand() * 1.1) };
+		}),
+	};
+});
+---
+
+<div class="sky" data-sky={variant} aria-hidden="true">
+	<!-- Solid-color strips for Safari iOS 26+ toolbar tinting (samples fixed elements near edges) -->
+	<div class="fixed top-0 left-0 right-0 h-1 min-h-[4px] w-full pointer-events-none z-0 bg-(--sky-to)"></div>
+	<div class="fixed bottom-0 left-0 right-0 h-[3px] min-h-[3px] w-full pointer-events-none z-0 bg-(--sky-to)"></div>
+
+	<div class="sky-gradient"></div>
+
+	<div class="sky-layer" style="--depth: 0.1">
+		{
+			galaxies.map((g) => (
+				<svg
+					class="sky-galaxy"
+					viewBox="-50 -50 100 100"
+					style={`left: ${g.x}%; top: ${g.y}%; --scale: ${g.scale}`}
+					focusable="false"
+				>
+					<defs>
+						<radialGradient id={`sky-g${g.i}-haze`}>
+							<stop offset="0" stop-color={g.tint.haze} stop-opacity="0.55" />
+							<stop offset="0.55" stop-color={g.tint.haze} stop-opacity="0.18" />
+							<stop offset="1" stop-color={g.tint.haze} stop-opacity="0" />
+						</radialGradient>
+						<radialGradient id={`sky-g${g.i}-core`}>
+							<stop offset="0" stop-color={g.tint.core} stop-opacity="1" />
+							<stop offset="0.35" stop-color={g.tint.core} stop-opacity="0.75" />
+							<stop offset="1" stop-color={g.tint.arm} stop-opacity="0" />
+						</radialGradient>
+					</defs>
+					<g transform={`rotate(${g.angle}) scale(1 ${g.kind === 'edge' ? 0.16 : g.tilt})`}>
+						{g.kind === 'spiral' && (
+							<>
+								<circle r="48" fill={`url(#sky-g${g.i}-haze)`} />
+								{g.glows.map((d) => (
+									<path d={d} fill={g.tint.arm} opacity="0.18" />
+								))}
+								{g.arms.map((d) => (
+									<path d={d} fill={g.tint.arm} opacity="0.55" />
+								))}
+								{g.clusters.map((c) => (
+									<circle cx={c.x} cy={c.y} r={c.r} fill="#fff" opacity="0.7" />
+								))}
+								<circle r="16" fill={`url(#sky-g${g.i}-core)`} />
+							</>
+						)}
+						{g.kind === 'smudge' && (
+							<>
+								<circle r="48" fill={`url(#sky-g${g.i}-haze)`} />
+								<circle r="34" fill={g.tint.arm} opacity="0.16" />
+								<circle r="24" fill={`url(#sky-g${g.i}-core)`} />
+							</>
+						)}
+						{g.kind === 'edge' && (
+							<>
+								<circle r="48" fill={`url(#sky-g${g.i}-haze)`} />
+								<circle r="38" fill={g.tint.arm} opacity="0.35" />
+								<circle r="22" fill={`url(#sky-g${g.i}-core)`} />
+								<path d="M-40 6 Q0 -2 40 6" fill="none" stroke="#1d0b52" stroke-width="5" opacity="0.55" />
+							</>
+						)}
+					</g>
+				</svg>
+			))
+		}
+	</div>
+
+	<div class="sky-layer" style="--depth: 0.2">
+		{
+			nebulae.map((n) => (
+				<svg
+					class="sky-nebula"
+					viewBox="0 0 500 500"
+					style={`left: ${n.x}%; top: ${n.y}%; --size: ${n.size}; --drift: ${n.drift}s; --dx: ${n.dx}; --dy: ${n.dy}; --turn: ${n.turn}`}
+					focusable="false"
+				>
+					<defs>
+						<radialGradient id={`sky-n-${n.id}-haze`}>
+							<stop offset="0" stop-color={n.haze} stop-opacity="0.42" />
+							<stop offset="0.6" stop-color={n.haze} stop-opacity="0.2" />
+							<stop offset="1" stop-color={n.haze} stop-opacity="0" />
+						</radialGradient>
+						<radialGradient id={`sky-n-${n.id}-core`}>
+							<stop offset="0" stop-color={n.core} stop-opacity="0.6" />
+							<stop offset="0.45" stop-color={n.core} stop-opacity="0.22" />
+							<stop offset="1" stop-color={n.core} stop-opacity="0" />
+						</radialGradient>
+					</defs>
+					<g transform={`rotate(${n.art.turn} 250 250)`}>
+						<ellipse cx="250" cy="250" rx="245" ry="150" fill={`url(#sky-n-${n.id}-haze)`} />
+						{n.art.clouds.map((c) => (
+							<g fill={c.fill} opacity={c.opacity}>
+								{c.puffs.map((p) => (
+									<circle cx={p.x} cy={p.y} r={p.r} />
+								))}
+							</g>
+						))}
+						<circle cx={n.art.core.x} cy={n.art.core.y} r={n.art.core.r} fill={`url(#sky-n-${n.id}-core)`} />
+						{n.art.specks.map((s) => (
+							<circle cx={s.x} cy={s.y} r={s.r} fill="#fff" opacity={s.o} />
+						))}
+					</g>
+				</svg>
+			))
+		}
+	</div>
+
+	{
+		starLayers.map((layer) => (
+			<div class="sky-layer" style={`--depth: ${layer.depth}`}>
+				<svg class="sky-stars" width="100%" height="100%" focusable="false">
+					{[0, 1, 2, 3].map((tier) => (
+						<g data-tier={tier}>
+							{layer.stars
+								.filter((s) => s.tier === tier)
+								.map((s) => (
+									<circle cx={`${s.x}%`} cy={`${s.y}%`} r={s.r} fill={s.tint} opacity={s.o} />
+								))}
+						</g>
+					))}
+				</svg>
+				{(twinkles[layer.name] ?? []).map((t) => (
+					<span
+						class={t.sparkle ? 'sky-twinkle sky-sparkle' : 'sky-twinkle'}
+						data-tier={t.tier}
+						style={`left: ${t.x}%; top: ${t.y}%; --s: ${t.size}px; --t: ${t.duration}s; --d: ${t.delay}s; --lo: ${t.low}; color: ${t.tint}`}
+					>
+						{t.sparkle && (
+							<svg viewBox="-10 -10 20 20" focusable="false">
+								<path d="M0 -10Q1.1 -1.1 10 0Q1.1 1.1 0 10Q-1.1 1.1 -10 0Q-1.1 -1.1 0 -10Z" fill="currentColor" />
+							</svg>
+						)}
+					</span>
+				))}
+			</div>
+		))
+	}
+</div>
+
+<script>
+	import { motionAllowed, onMotionChange } from '../../world/motion-pref';
+
+	/*
+	 * Keeps the nebulae's drift continuous across page changes. The sky is rebuilt on every page,
+	 * which would restart its drift; instead each new sky starts at the phase the old one reached
+	 * (in home-page seconds: inner pages drift at half speed, a paused sky not at all).
+	 */
+	let phase = 0;
+	let at = performance.now() / 1000;
+	let rate = 0;
+
+	function sync() {
+		const now = performance.now() / 1000;
+		phase += (now - at) * rate;
+		at = now;
+		const sky = document.querySelector<HTMLElement>('[data-sky]');
+		rate = motionAllowed() ? (sky?.dataset.sky === 'calm' ? 0.5 : 1) : 0;
+		// Only a sky that has not started yet: shifting a running animation would make it jump.
+		if (sky && !sky.style.getPropertyValue('--sky-phase')) sky.style.setProperty('--sky-phase', `${phase.toFixed(2)}s`);
+	}
+
+	document.addEventListener('astro:after-swap', sync);
+	onMotionChange(sync);
+	sync();
+</script>
+
+<style is:global>
+	/* Global, so the hundreds of sky shapes carry no scoping attribute; every class is prefixed sky-. */
+	.sky {
+		position: fixed;
+		top: 0;
+		left: 0;
+		width: 100%;
+		height: 100vh;
+		height: 100lvh;
+		overflow: hidden;
+		pointer-events: none;
+	}
+	.sky-gradient {
+		position: absolute;
+		inset: 0;
+		background: var(--sky-gradient);
+	}
+
+	/* ---- Layers: on home each shifts with the pointer by its depth ---- */
+	/* Set on each layer (system.ts) and not inherited, so the hundreds of shapes inside never restyle when they change. */
+	@property --px {
+		syntax: '<number>';
+		inherits: false;
+		initial-value: 0;
+	}
+	@property --py {
+		syntax: '<number>';
+		inherits: false;
+		initial-value: 0;
+	}
+	.sky-layer {
+		position: absolute;
+		inset: 0;
+	}
+	.sky[data-sky='full'] .sky-layer {
+		translate: calc(var(--px) * var(--depth) * 1px) calc(var(--py) * var(--depth) * 1px);
+		will-change: translate;
+	}
+
+	/* ---- Galaxies ---- */
+	.sky-galaxy {
+		position: absolute;
+		width: calc(var(--scale) * clamp(56px, 7vmax, 140px));
+		height: auto;
+		aspect-ratio: 1;
+		translate: -50% -50%;
+		overflow: visible;
+	}
+
+	/* ---- Nebulae ---- */
+	.sky-nebula {
+		position: absolute;
+		width: min(calc(var(--size) * 1vmax), 1500px);
+		height: auto;
+		aspect-ratio: 1;
+		translate: -50% -50%;
+		overflow: visible;
+		animation: sky-drift var(--drift) ease-in-out calc(var(--sky-phase, 0s) * -1) infinite;
+	}
+	/* Inner pages: half speed, starting where the home page's drift would be (see the script). */
+	.sky[data-sky='calm'] .sky-nebula {
+		animation-duration: calc(var(--drift) * 2);
+		animation-delay: calc(var(--sky-phase, 0s) * -2);
+		opacity: 0.6;
+	}
+	@keyframes sky-drift {
+		0%,
+		100% {
+			transform: none;
+		}
+		50% {
+			transform: translate(var(--dx), var(--dy)) rotate(var(--turn));
+		}
+	}
+
+	/* ---- Stars ---- */
+	.sky-stars {
+		position: absolute;
+		inset: 0;
+		overflow: visible;
+	}
+	.sky-twinkle {
+		position: absolute;
+		width: var(--s);
+		height: var(--s);
+		translate: -50% -50%;
+		animation: sky-twinkle var(--t) ease-in-out var(--d) infinite;
+	}
+	.sky-twinkle:not(.sky-sparkle) {
+		border-radius: 50%;
+		background: radial-gradient(circle, currentColor 0 22%, transparent 60%);
+	}
+	.sky-twinkle svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+	@keyframes sky-twinkle {
+		0%,
+		100% {
+			opacity: var(--lo);
+			transform: scale(0.7);
+		}
+		50% {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	/* Fewer stars on smaller screens, so density stays even. */
+	@media (max-width: 1799px) {
+		.sky [data-tier='3'] {
+			display: none;
+		}
+	}
+	@media (max-width: 1099px) {
+		.sky [data-tier='2'] {
+			display: none;
+		}
+	}
+	@media (max-width: 639px) {
+		.sky [data-tier='1'] {
+			display: none;
+		}
+	}
+
+	/* Animations off or reduced motion: the sky holds still. */
+	html[data-motion='off'] .sky * {
+		animation-play-state: paused;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.sky * {
+			animation-play-state: paused;
+		}
+	}
+</style>

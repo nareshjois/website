@@ -1,0 +1,54 @@
+---
+import { SHADE_FILL, SHADE_OPACITY, SHADE_PATH } from '../../../../world/shade';
+
+/** Code: a blue world with a chip at its heart and circuit traces running out to the horizon. */
+interface Props {
+	p: string;
+}
+
+const { p } = Astro.props;
+---
+
+<defs>
+	<clipPath id={`${p}-disc`}><circle cx="50" cy="50" r="50" /></clipPath>
+</defs>
+
+<g clip-path={`url(#${p}-disc)`}>
+	<circle cx="50" cy="50" r="50" fill="#3b82e4" />
+	<g fill="none" stroke="#a9e0f7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M64,43 H74 L84,33" />
+		<path d="M64,53 H92" />
+		<path d="M64,61 H70 L79,70 V82" />
+		<path d="M42,66 V75 L32,85" />
+		<path d="M54,66 V92" />
+		<path d="M34,47 H20 L11,38" />
+		<path d="M45,34 V22 L53,14" />
+	</g>
+	<g class="detail">
+		<g fill="none" stroke="#a9e0f7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+			<path d="M34,57 H4" />
+			<path d="M57,34 V26 L63,20 H76" />
+			<path d="M23,70 L14,79 H4" />
+			<path d="M88,74 L80,82" />
+		</g>
+		<g fill="#a9e0f7">
+			<circle cx="23" cy="70" r="2.4" />
+			<circle cx="88" cy="74" r="2.4" />
+			<circle cx="76" cy="20" r="2.4" />
+		</g>
+	</g>
+	<g fill="#a9e0f7">
+		<circle cx="84" cy="33" r="3.6" />
+		<circle cx="92" cy="53" r="3.6" />
+		<circle cx="79" cy="82" r="3.6" />
+		<circle cx="32" cy="85" r="3.6" />
+		<circle cx="54" cy="92" r="3.6" />
+		<circle cx="11" cy="38" r="3.6" />
+		<circle cx="53" cy="14" r="3.6" />
+	</g>
+	<rect x="34" y="34" width="30" height="32" rx="5" fill="#2650b8" />
+	<rect x="41" y="41" width="16" height="18" rx="2.5" fill="#7fd0f5" />
+	<g data-shade>
+		<path d={SHADE_PATH} fill-rule="evenodd" fill={SHADE_FILL} fill-opacity={SHADE_OPACITY} />
+	</g>
+</g>

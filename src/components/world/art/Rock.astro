@@ -1,0 +1,71 @@
+---
+import { SHADE_FILL, SHADE_OPACITY, SHADE_PATH } from '../../../world/shade';
+
+/**
+ * One of the belt's few linked rocks: a small irregular rock, a little larger than its
+ * neighbours, with a faint glint so it can be found. Lit from the upper left like the planets;
+ * the home system turns its `[data-shade]` towards the sun.
+ */
+interface Props {
+	/** Which of the outlines (any number; it wraps round). */
+	look: number;
+	/** Unique on the page, for the clip path. */
+	p: string;
+}
+
+const { look, p } = Astro.props;
+
+const OUTLINES = [
+	'M14,44 C12,28 28,12 46,14 C60,15 70,8 82,18 C94,28 90,44 92,56 C94,72 80,88 62,88 C48,88 40,94 26,86 C12,78 16,60 14,44 Z',
+	'M20,30 C28,14 48,10 62,16 C76,22 92,26 90,46 C88,60 96,72 84,84 C72,96 52,88 38,90 C22,92 8,78 10,60 C11,48 14,40 20,30 Z',
+	'M12,52 C10,36 20,20 38,18 C50,17 56,8 72,14 C88,20 92,38 88,52 C85,64 90,76 78,86 C64,96 46,90 32,86 C18,82 13,66 12,52 Z',
+];
+const FILLS = ['#857ea6', '#7a7499', '#8f88ae'];
+const outline = OUTLINES[look % OUTLINES.length];
+const fill = FILLS[look % FILLS.length];
+---
+
+<span class="rock-art" aria-hidden="true">
+	<svg viewBox="0 0 100 100" focusable="false">
+		<defs>
+			<clipPath id={`${p}-rock`}><path d={outline} /></clipPath>
+			<radialGradient id={`${p}-glint`}>
+				<stop offset="0" stop-color="#f2eeff" stop-opacity="0.55" />
+				<stop offset="1" stop-color="#f2eeff" stop-opacity="0" />
+			</radialGradient>
+		</defs>
+		<circle cx="50" cy="50" r="62" fill={`url(#${p}-glint)`} />
+		<path d={outline} fill={fill} />
+		<g clip-path={`url(#${p}-rock)`}>
+			<path d="M0,66 C24,60 46,74 70,68 S92,60 100,64 L100,100 L0,100Z" fill="#5f5980" opacity="0.7" />
+			<g fill="#5a5379" stroke="#a49dc2" stroke-width="3">
+				<ellipse cx="40" cy="40" rx="11" ry="9" />
+				<ellipse cx="66" cy="64" rx="8" ry="7" />
+			</g>
+			<path d="M24,30 C34,20 48,18 60,22" fill="none" stroke="#d8d0f4" stroke-width="5" stroke-linecap="round" opacity="0.75" />
+			<g data-shade>
+				<path d={SHADE_PATH} fill-rule="evenodd" fill={SHADE_FILL} fill-opacity={SHADE_OPACITY + 0.06} />
+			</g>
+		</g>
+		<!-- The glint: a small four-point sparkle on the lit edge. -->
+		<path d="M30,10 Q31.2,19 40,20 Q31.2,21 30,30 Q28.8,21 20,20 Q28.8,19 30,10 Z" fill="#ffffff" opacity="0.85" />
+	</svg>
+</span>
+
+<style>
+	.rock-art,
+	.rock-art svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+	}
+	/* The drawing takes no presses (its round holder does), so its corners and glow do not reach past the rock. */
+	.rock-art {
+		pointer-events: none;
+	}
+	.rock-art :global([data-shade]) {
+		transform-box: view-box;
+		transform-origin: 50% 50%;
+	}
+</style>

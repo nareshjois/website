@@ -1,0 +1,63 @@
+---
+import type { Moon } from '../../../sections';
+import { SHADE_FILL, SHADE_OPACITY, SHADE_PATH } from '../../../world/shade';
+
+/**
+ * A planet's small moon: a flat ball in a colour taken from its planet, either pocked with a few
+ * craters or crossed by a soft band. Lit from the upper left like the planets; the home system
+ * turns its `[data-shade]` towards the sun.
+ */
+interface Props {
+	look: Moon['look'];
+	color: string;
+	/** Unique on the page, for the clip path. */
+	p: string;
+}
+
+const { look, color, p } = Astro.props;
+---
+
+<span class="moon-art" aria-hidden="true">
+	<svg viewBox="0 0 100 100" focusable="false">
+		<defs>
+			<clipPath id={`${p}-disc`}><circle cx="50" cy="50" r="50" /></clipPath>
+		</defs>
+		<g clip-path={`url(#${p}-disc)`}>
+			<circle cx="50" cy="50" r="50" fill={color} />
+			{
+				look === 'craters' ? (
+					<g fill={SHADE_FILL} fill-opacity="0.2">
+						<circle cx="36" cy="38" r="14" />
+						<circle cx="68" cy="62" r="10" />
+						<circle cx="34" cy="74" r="7" />
+					</g>
+				) : (
+					<g fill="none" stroke-linecap="round">
+						<path d="M-6,44 Q50,30 106,44" stroke={SHADE_FILL} stroke-opacity="0.18" stroke-width="16" />
+						<path d="M-6,72 Q50,60 106,72" stroke="#ffffff" stroke-opacity="0.28" stroke-width="7" />
+					</g>
+				)
+			}
+			<g data-shade>
+				<path d={SHADE_PATH} fill-rule="evenodd" fill={SHADE_FILL} fill-opacity={SHADE_OPACITY} />
+			</g>
+		</g>
+	</svg>
+</span>
+
+<style>
+	.moon-art,
+	.moon-art svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+	/* The square drawing takes no presses (its round holder does), so its corners do not reach past the moon. */
+	.moon-art {
+		pointer-events: none;
+	}
+	.moon-art :global([data-shade]) {
+		transform-box: view-box;
+		transform-origin: 50% 50%;
+	}
+</style>

@@ -1,0 +1,42 @@
+---
+import { SHADE_FILL, SHADE_OPACITY, SHADE_PATH } from '../../../../world/shade';
+
+/** Photos: a pale blue storm world whose eye is a camera aperture, the clouds swirling round it. */
+interface Props {
+	p: string;
+}
+
+const { p } = Astro.props;
+---
+
+<defs>
+	<clipPath id={`${p}-disc`}><circle cx="50" cy="50" r="50" /></clipPath>
+</defs>
+
+<g clip-path={`url(#${p}-disc)`}>
+	<circle cx="50" cy="50" r="50" fill="#52bdec" />
+	<g fill="none" stroke="#a9e6fb" stroke-linecap="round">
+		<path d="M50,15 A35,35 0 0 1 85,50" stroke-width="6" />
+		<path d="M50,85 A35,35 0 0 1 15,50" stroke-width="6" />
+		<g class="detail" stroke-width="3">
+			<path d="M20,22 A42,42 0 0 1 60,8.5" />
+			<path d="M80,78 A42,42 0 0 1 40,91.5" />
+			<path d="M92,40 A44,44 0 0 1 90,66" />
+			<path d="M8,60 A44,44 0 0 1 10,34" />
+		</g>
+	</g>
+	<circle cx="50" cy="50" r="24" fill="#24215c" />
+	<circle cx="50" cy="50" r="20" fill="#8fd6f4" />
+	<path
+		class="detail"
+		d="M58.69,52.33 L41.34,69.68 M52.33,58.69 L28.63,52.34 M43.64,56.36 L37.29,32.66 M41.31,47.67 L58.66,30.32 M47.67,41.31 L71.37,47.66 M56.36,43.64 L62.71,67.34"
+		fill="none"
+		stroke="#24215c"
+		stroke-width="1.8"
+	/>
+	<path d="M58.69,52.33 L52.33,58.69 L43.64,56.36 L41.31,47.67 L47.67,41.31 L56.36,43.64Z" fill="#24215c" />
+	<circle class="detail" cx="47" cy="47" r="2" fill="#fff" fill-opacity="0.85" />
+	<g data-shade>
+		<path d={SHADE_PATH} fill-rule="evenodd" fill={SHADE_FILL} fill-opacity={SHADE_OPACITY} />
+	</g>
+</g>

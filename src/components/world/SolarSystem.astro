@@ -1,0 +1,514 @@
+---
+import { getCollection } from 'astro:content';
+import { SECTIONS, SUN, SUN_SIZE, sectionForPost } from '../../sections';
+import { BELT_LAYERS, beltAngle, beltPaths, beltRocks, LINK_ROCKS, pickSeeded } from '../../world/belt';
+import {
+	layoutFor,
+	MOON_CLEAR,
+	moonDirection,
+	moonReach,
+	moonZ,
+	orbitAt,
+	planeTransform,
+	project,
+	ringFor,
+	Z_SPAN,
+	Z_SUN,
+} from '../../world/orbit';
+import Moon from './art/Moon.astro';
+import Planet from './art/Planet.astro';
+import Rock from './art/Rock.astro';
+import Sun from './art/Sun.astro';
+
+/**
+ * Without JavaScript the system is a fixed arrangement: the same layout maths run at a
+ * reference viewport and written as percentages of the container, so it reads as deliberate
+ * at any size. `mountSystem` (src/world/system.ts) takes over from these positions.
+ */
+const REF_W = 1440;
+const REF_H = 900;
+const ref = layoutFor(REF_W, REF_H);
+const frac = (value: number, of: number) => (value / of).toFixed(4);
+
+// Each section's latest posts, newest first: its moons link to them.
+const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+
+const planets = SECTIONS.map((section) => {
+	const at = orbitAt(section.orbit, 0, 0);
+	const p = project(at.angle, at.r, ref);
+	const pos = `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--o:${p.opacity.toFixed(3)}`;
+	const latest = posts.filter((post) => sectionForPost(post.data) === section.id);
+	const moons = section.moons.slice(0, latest.length).map((moon, i) => {
+		// Its direction from the planet; the distance (moonReach) is worked out in CSS from the planet's size.
+		const m = moonDirection(moon, 0, 0, ref.tilt);
+		// Which half of the system it is in at the reference size: its name then runs inwards.
+		const x = p.x + m.ux * moonReach(moon.dist, section.orbit.size * ref.R);
+		return {
+			moon,
+			post: latest[i],
+			side: x < ref.cx ? 'west' : 'east',
+			style: `${pos};--ux:${m.ux.toFixed(4)};--uy:${m.uy.toFixed(4)};--un:${Math.hypot(m.ux, m.uy).toFixed(4)};--dist:${moon.dist};--clear:${MOON_CLEAR}px;--planet-size:${section.orbit.size};--z:${moonZ(p.z, m.front)};--size:${moon.size}`,
+		};
+	});
+	return {
+		section,
+		moons,
+		style: `${pos};--z:${p.z};--size:${section.orbit.size};view-transition-name:body-${section.id}`,
+	};
+});
+
+// The belt (Archive) has no ring: its rocks show where it goes.
+const rings = SECTIONS.filter((section) => !section.belt).map((section) => ({ id: section.id, ...ringFor(section.orbit, ref, 0) }));
+
+// The belt's layers, each drawn once and turned as a whole (system.ts): rocks as non-scaling strokes.
+const layers = BELT_LAYERS.map((_, i) => ({ paths: beltPaths(beltRocks(i)), transform: planeTransform(ref, beltAngle(i, 0, 0)) }));
+/**
+ * The belt halves' stacking: the belt is outside every planet, so its far half is under all of
+ * them (over the far rings) and its near half over all of them (and under a looked-at name).
+ */
+const BELT_Z = Math.round(Z_SPAN * 0.78);
+
+// A few belt rocks link to Archive posts, picked at random but the same every build.
+const belt = SECTIONS.find((section) => section.belt);
+const archived = belt ? posts.filter((post) => sectionForPost(post.data) === belt.id) : [];
+const linkRocks = pickSeeded(archived, LINK_ROCKS.length).map((post, i) => {
+	const spec = LINK_ROCKS[i];
+	const p = project(spec.angle, spec.r, ref);
+	return {
+		post,
+		look: i,
+		side: p.x < ref.cx ? 'west' : 'east',
+		style: `--x:${frac(p.x, REF_W)};--y:${frac(p.y, REF_H)};--o:${p.opacity.toFixed(3)};--z:${p.z};--size:${spec.size}`,
+	};
+});
+---
+
+<nav data-system aria-label="Solar system" class="system" style={`--sun-size:${SUN_SIZE}`}>
+	<svg
+		class="rings"
+		data-rings
+		aria-hidden="true"
+		focusable="false"
+		viewBox={`0 0 ${REF_W} ${REF_H}`}
+		preserveAspectRatio="none"
+	>
+		{
+			rings.map((ring) => (
+				<ellipse
+					data-ring={ring.id}
+					id={`ring-${ring.id}`}
+					rx={ring.rx}
+					ry={ring.ry}
+					transform={ring.transform}
+					fill="none"
+					stroke="#fff"
+					stroke-opacity="0.16"
+					stroke-width="1"
+					vector-effect="non-scaling-stroke"
+				/>
+			))
+		}
+	</svg>
+
+	<!-- The belt's far half, behind the sun and every planet. system.ts turns each layer. -->
+	<svg
+		class="rings belt"
+		data-rings
+		data-belt
+		aria-hidden="true"
+		focusable="false"
+		viewBox={`0 0 ${REF_W} ${REF_H}`}
+		preserveAspectRatio="none"
+		style={`z-index:${Z_SUN - BELT_Z}`}
+	>
+		<defs>
+			<clipPath id="belt-back-clip" clipPathUnits="userSpaceOnUse">
+				<rect data-ring-clip="back" x="0" y="0" width={REF_W} height={ref.cy}></rect>
+			</clipPath>
+		</defs>
+		<g clip-path="url(#belt-back-clip)">
+			{
+				layers.map((layer, i) => (
+					<g id={`belt-layer-${i}`} data-belt-layer={i} transform={layer.transform}>
+						{layer.paths.map((path) => (
+							<path
+								d={path.d}
+								fill="none"
+								stroke={path.color}
+								stroke-linecap={path.cap}
+								vector-effect="non-scaling-stroke"
+								style={`stroke-width:calc((var(--R) * 0.6 + 140px) * var(--belt-k, 1) * ${path.width})`}
+							/>
+						))}
+					</g>
+				))
+			}
+		</g>
+	</svg>
+
+	<a
+		data-body={SUN.id}
+		href={SUN.path}
+		class="body sun"
+		aria-label={SUN.name}
+		draggable="false"
+		style={`--x:0.5;--y:0.5;--z:${Z_SUN};--o:1;--size:${SUN_SIZE};view-transition-name:body-${SUN.id}`}
+	>
+		<span class="disc" aria-hidden="true"><Sun glow /></span>
+	</a>
+
+	<!-- The near half of every ring, drawn over the sun so planets in front of it sit on their rings. -->
+	<svg
+		class="rings rings-front"
+		data-rings
+		aria-hidden="true"
+		focusable="false"
+		viewBox={`0 0 ${REF_W} ${REF_H}`}
+		preserveAspectRatio="none"
+	>
+		<defs>
+			<clipPath id="rings-front-clip" clipPathUnits="userSpaceOnUse">
+				<rect data-ring-clip x="0" y={ref.cy} width={REF_W} height={REF_H - ref.cy}></rect>
+			</clipPath>
+		</defs>
+		<g clip-path="url(#rings-front-clip)">
+			{rings.map((ring) => <use href={`#ring-${ring.id}`} />)}
+		</g>
+	</svg>
+
+	<!-- The belt's near half, in front of the sun and every planet. -->
+	<svg
+		class="rings belt"
+		data-rings
+		data-belt
+		aria-hidden="true"
+		focusable="false"
+		viewBox={`0 0 ${REF_W} ${REF_H}`}
+		preserveAspectRatio="none"
+		style={`z-index:${Z_SUN + BELT_Z}`}
+	>
+		<defs>
+			<clipPath id="belt-front-clip" clipPathUnits="userSpaceOnUse">
+				<rect data-ring-clip x="0" y={ref.cy} width={REF_W} height={REF_H - ref.cy}></rect>
+			</clipPath>
+		</defs>
+		<g clip-path="url(#belt-front-clip)">
+			{layers.map((_, i) => <use href={`#belt-layer-${i}`} />)}
+		</g>
+	</svg>
+
+	{
+		planets.map(({ section, moons, style }) => (
+			<>
+				<a
+					data-body={section.id}
+					href={section.path}
+					class:list={['body', { asteroid: section.belt }]}
+					draggable="false"
+					style={style}
+				>
+					<span class="disc" aria-hidden="true">
+						<Planet id={section.id} />
+					</span>
+					<span class="label" data-label>
+						<span class="label-text">{section.name}</span>
+					</span>
+				</a>
+				{moons.map(({ moon, post, side, style }, i) => (
+					<a
+						data-moon={section.id}
+						data-side={side}
+						href={`/blog/${post.id}/`}
+						class="body moon"
+						aria-label={post.data.title}
+						draggable="false"
+						style={style}
+					>
+						<span class="moon-hit" data-moon-hit aria-hidden="true" />
+						<span class="disc" aria-hidden="true">
+							<Moon look={moon.look} color={moon.color} p={`moon-${section.id}-${i}`} />
+						</span>
+						<span class="label" data-label>
+							<span class="label-text">{post.data.title}</span>
+						</span>
+					</a>
+				))}
+				{section.belt &&
+					linkRocks.map(({ post, look, side, style }, i) => (
+						<a
+							data-rock={i}
+							data-side={side}
+							href={`/blog/${post.id}/`}
+							class="body rock"
+							aria-label={post.data.title}
+							draggable="false"
+							style={style}
+						>
+							<span class="rock-hit" data-rock-hit aria-hidden="true" />
+							<span class="disc" aria-hidden="true">
+								<Rock look={look} p={`rock-${i}`} />
+							</span>
+							<span class="label" data-label>
+								<span class="label-text">{post.data.title}</span>
+							</span>
+						</a>
+					))}
+			</>
+		))
+	}
+</nav>
+
+<style>
+	:global(div:has(> main > [data-system])) {
+		display: flex;
+		flex-direction: column;
+		height: 100dvh;
+	}
+	:global(main:has(> [data-system])) {
+		flex: 1 1 0;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.system {
+		/* Largest orbit radius, matching layoutFor at the reference viewport. */
+		--edge: 1.75rem;
+		--R: min((100cqw - 2 * var(--edge)) * 0.44, 111.111cqh);
+		/* The sun is sized from the full width, exactly as system.ts sizes it, so the logo does not jump when the script takes over. */
+		--sun-d: calc(min(100cqw * 0.44, 111.111cqh) * var(--sun-size));
+		position: relative;
+		isolation: isolate;
+		overflow: hidden;
+		container-type: size;
+		/* One screen: the system takes what the footer leaves (fallback assumes a one-line footer). */
+		flex: 1 1 0;
+		height: calc(100dvh - 3.5rem);
+		/* Never taller than the room the footer leaves, so short landscape phones do not overlap it. */
+		min-height: min(18rem, calc(100dvh - 3.5rem));
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.system[data-live] {
+		/* One finger turns the system; two still zoom the page. */
+		touch-action: pinch-zoom;
+		cursor: grab;
+	}
+	/* Animations off: the system does not turn, so it does not offer to. */
+	:global(html[data-motion='off']) .system[data-live] {
+		cursor: auto;
+	}
+	.system[data-live][data-dragging] {
+		cursor: grabbing;
+	}
+
+	.rings {
+		position: absolute;
+		inset: 0 var(--edge);
+		width: calc(100% - 2 * var(--edge));
+		height: 100%;
+		overflow: visible;
+		pointer-events: none;
+		z-index: 0;
+	}
+	/* Z_SUN (src/world/orbit.ts): over the sun, under every body in front of it. */
+	.rings-front {
+		z-index: 1000;
+	}
+	/* The belt brightens a little while its named asteroid (the Archive link) is looked at. */
+	.belt {
+		transition: filter 0.3s ease;
+	}
+	.system:has([data-body='archive']:is(:hover, :focus-visible)) .belt {
+		filter: brightness(1.45);
+	}
+	/* The named asteroid is a rock, not a ball: its focus ring is a little wider than its box. */
+	.asteroid:focus-visible .disc {
+		outline-offset: 6px;
+	}
+	.system[data-live] .rings {
+		inset: 0;
+		width: 100%;
+	}
+
+	.body {
+		--d: calc(var(--R) * var(--size));
+		position: absolute;
+		/* Fractions of the container, inset at the sides so edge names are not cut off. */
+		left: calc(var(--edge) + (100% - 2 * var(--edge)) * var(--x));
+		top: calc(100% * var(--y));
+		z-index: var(--z);
+		opacity: var(--o);
+		display: block;
+		width: var(--d);
+		height: var(--d);
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+		color: #fff;
+		text-decoration: none;
+		outline: none;
+		-webkit-user-drag: none;
+	}
+	.sun {
+		--d: var(--sun-d);
+	}
+	/* A hit area larger than the drawn planet (never under 4rem, so still about 40px at the back), for small planets and fingers. */
+	.body::before {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: max(100% + 1rem, 4rem);
+		aspect-ratio: 1;
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+	}
+	/*
+	 * A moon sits beside its planet, in direction --ux, --uy and as far as moonReach
+	 * (src/world/orbit.ts) puts it, and is never under 8px across.
+	 */
+	.moon {
+		--d: max(8px, var(--R) * var(--size));
+		--planet-d: calc(var(--R) * var(--planet-size));
+		--reach: max(var(--dist) * var(--planet-d), var(--planet-d) / 2 + var(--dist) * var(--clear));
+		left: calc(var(--edge) + (100% - 2 * var(--edge)) * var(--x) + var(--ux) * var(--reach));
+		top: calc(100% * var(--y) + var(--uy) * var(--reach));
+	}
+	/*
+	 * The hit area: comfortable for a finger, but never reaching over its planet's disc (the planet
+	 * takes every press on itself, the moon on itself). When live, system.ts shrinks it with a
+	 * transform as the moon comes close; without the script it is sized here for the fixed place.
+	 */
+	.moon::before {
+		content: none;
+	}
+	.moon-hit {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: max(100% + 0.75rem, 2rem);
+		aspect-ratio: 1;
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+	}
+	.system:not([data-live]) .moon-hit {
+		width: clamp(100%, 2 * (var(--un) * var(--reach) - var(--planet-d) / 2), max(100% + 0.75rem, 2rem));
+	}
+	/*
+	 * A belt rock that links to an Archive post: a little larger than its neighbours, never under
+	 * 9px across, with a hit area just past its edge (it sits among planets on neighbouring orbits).
+	 */
+	.rock {
+		--d: max(9px, var(--R) * var(--size));
+	}
+	.rock::before {
+		content: none;
+	}
+	.rock-hit {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: max(100% + 0.75rem, 1.75rem);
+		aspect-ratio: 1;
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+	}
+	/* A moon's or a rock's name is its post's title: shown only while it is hovered or focused, wrapped if long. */
+	:is(.moon, .rock) .label {
+		visibility: hidden;
+	}
+	:is(.moon, .rock):is(:hover, :focus-visible) .label {
+		visibility: visible;
+	}
+	/* Looked at, a moon or rock comes to the top so its name can be read (system.ts does the same when live). */
+	.system:not([data-live]) :is(.moon, .rock):is(:hover, :focus-visible) {
+		z-index: 1501;
+	}
+	/* Without the script nothing keeps a name inside the edges: it runs inwards from its moon, never past the middle. */
+	.system:not([data-live]) :is(.moon, .rock)[data-side='west'] .label {
+		justify-content: flex-start;
+	}
+	.system:not([data-live]) :is(.moon, .rock)[data-side='east'] .label {
+		justify-content: flex-end;
+	}
+	.system:not([data-live]) :is(.moon, .rock) .label-text {
+		max-width: min(15rem, 50vw - 1.5rem);
+	}
+	:is(.moon, .rock) .label-text {
+		flex: none;
+		width: max-content;
+		max-width: min(15rem, calc(100vw - 2rem));
+		white-space: normal;
+		text-align: center;
+		line-height: 1.25;
+		/* A soft backing: it may sit over the bright sun. */
+		padding: 0.2rem 0.45rem;
+		border-radius: 0.4rem;
+		background: rgb(14 10 40 / 0.55);
+	}
+	.system[data-live] .body {
+		left: 0;
+		top: 0;
+		transform-origin: 50% 50%;
+		will-change: transform, opacity;
+	}
+
+	/*
+	 * The entrance (system.ts, formation.ts), decided before first paint by World.astro's inline
+	 * script: until the script takes over and builds the system up, all of it (the sun too) is
+	 * hidden. Should the script never run, the settled system fades in after a few seconds.
+	 */
+	:global(html[data-entrance]) .body,
+	:global(html[data-entrance]) .rings {
+		animation: entrance-fallback 0.8s ease 3s both;
+	}
+	@keyframes entrance-fallback {
+		from {
+			opacity: 0;
+		}
+	}
+
+	.disc {
+		position: absolute;
+		inset: 0;
+		border-radius: 50%;
+		transition: transform 0.2s ease;
+	}
+	/* No-JavaScript fallback: hover and focus enlarge the planet. When live, system.ts scales the body. */
+	.system:not([data-live]) .body:hover .disc,
+	.system:not([data-live]) .body:focus-visible .disc {
+		transform: scale(1.2);
+	}
+	.body:focus-visible .disc {
+		outline: 2px solid #fff;
+		outline-offset: 4px;
+	}
+
+	/* Zero-width box centred under the planet; system.ts counter-scales it so names keep their size. */
+	.label {
+		position: absolute;
+		left: 50%;
+		top: 100%;
+		width: 0;
+		display: flex;
+		justify-content: center;
+		padding-top: 0.4rem;
+		transform-origin: 0 0;
+	}
+	.system[data-live] .label {
+		will-change: transform;
+	}
+	.label-text {
+		/* system.ts hides a name while a nearer planet's name is over it. */
+		transition: opacity 0.35s ease;
+		white-space: nowrap;
+		font-size: 0.8125rem;
+		font-weight: 500;
+		line-height: 1;
+		letter-spacing: 0.03em;
+		color: #fff;
+		text-shadow:
+			0 1px 2px rgb(0 0 0 / 0.7),
+			0 0 10px rgb(10 4 40 / 0.85);
+	}
+</style>

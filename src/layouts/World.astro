@@ -1,0 +1,218 @@
+---
+import type { ImageMetadata } from 'astro';
+import { ClientRouter } from 'astro:transitions';
+import BaseHead from '../components/BaseHead.astro';
+import Ambient from '../components/world/Ambient.astro';
+import Footer from '../components/Footer.astro';
+import Dock from '../components/world/Dock.astro';
+import MotionSwitch from '../components/world/MotionSwitch.astro';
+import Sky from '../components/world/Sky.astro';
+import type { SectionId } from '../sections';
+
+interface Props {
+	title: string;
+	description: string;
+	image?: ImageMetadata;
+	type?: 'website' | 'article';
+	current?: SectionId | 'about' | null;
+	home?: boolean;
+}
+
+const { title, description, image, type = 'website', current = null, home = false } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en" data-motion="on" data-current={current ?? undefined}>
+	<head>
+		<script is:inline>
+			var off = false;
+			var reduced = false;
+			try {
+				off = localStorage.getItem('animations-off') === 'true';
+			} catch (e) {}
+			try {
+				reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+			} catch (e) {}
+			document.documentElement.setAttribute('data-motion', off || reduced ? 'off' : 'on');
+			// The home page's entrance (src/world/system.ts), decided before first paint so the settled system never flashes first.
+			if (location.pathname === '/' && document.documentElement.getAttribute('data-motion') === 'on') {
+				var seen = null;
+				try {
+					seen = sessionStorage.getItem('world:entered') || sessionStorage.getItem('world:last-body');
+				} catch (e) {}
+				if (!seen) document.documentElement.setAttribute('data-entrance', '');
+			}
+		</script>
+		<BaseHead title={title} description={description} image={image} type={type} />
+		<ClientRouter />
+	</head>
+	<body>
+		<Sky variant={home ? 'full' : 'calm'} />
+		<Ambient variant={home ? 'full' : 'calm'} />
+		{
+			home ? (
+				<div class="fixed top-4 right-4 z-50">
+					<MotionSwitch />
+				</div>
+			) : (
+				<Dock current={current ?? null} />
+			)
+		}
+		<div data-world-content class={home ? 'relative z-10' : 'relative z-10 max-[640px]:pb-[5.75rem]'}>
+			<main class={home ? '' : 'pt-24 px-4 max-[640px]:pt-8'}>
+				<slot />
+			</main>
+			<Footer />
+		</div>
+	</body>
+</html>
+
+<script>
+	import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
+	import { LAST_BODY_KEY, SECTIONS, SUN } from '../sections';
+	import { applyMotionAttribute, onMotionChange } from '../world/motion-pref';
+	import { mountAmbient } from '../world/ambient-stage';
+	import { mountSystem, type SystemScene } from '../world/system';
+
+	/*
+	 * Travelling between pages. The client router swaps <html> attributes for the new page's,
+	 * so everything set on <html> here is set again after each swap, before the new page is
+	 * captured for the view transition.
+	 */
+
+	type Travel = 'in' | 'out' | 'hop';
+
+	const BODY_PATHS = new Map<string, string>([...SECTIONS.map((s) => [s.path, s.id] as const), [SUN.path, SUN.id]]);
+	const bodyAt = (url: URL) => BODY_PATHS.get(url.pathname.replace(/\/+$/, ''));
+	const isHome = (url: URL) => url.pathname === '/';
+
+	let system: { root: HTMLElement; cleanup: () => void } | null = null;
+	let travel: Travel | null = null;
+	/** The body the camera flies through: the destination going in, the one being left going out. */
+	let travelBody: string | undefined;
+	let travelFrom: [number, number] = [0, 0];
+
+	/** The home system's latest frame, and whoever wants its frames (the ambient stage). */
+	let scene: SystemScene | null = null;
+	let onSystemFrame: ((now: number | null) => void) | null = null;
+
+	/** Mount the home system exactly once per visit, and stop it when it leaves the page. */
+	function syncSystem() {
+		const root = document.querySelector<HTMLElement>('[data-system]');
+		if (system?.root === root) return;
+		system?.cleanup();
+		scene = null;
+		system = root
+			? {
+					root,
+					cleanup: mountSystem(root, (now, latest) => {
+						scene = latest;
+						onSystemFrame?.(now);
+					}),
+				}
+			: null;
+	}
+
+	/** The sky's passing visitors: one stage per page, started once the page is in and stopped before it goes. */
+	let stopAmbient: (() => void) | null = null;
+
+	function startAmbient() {
+		stopAmbient?.();
+		stopAmbient = null;
+		const layer = document.querySelector<SVGSVGElement>('[data-ambient]');
+		if (!layer) return;
+		const full = layer.dataset.ambient === 'full';
+		stopAmbient = mountAmbient(layer, {
+			variant: full ? 'full' : 'calm',
+			sun: () => scene?.sun ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+			bodies: () => scene?.bodies ?? [],
+			plane: () => (scene ? { R: scene.R, tilt: scene.tilt } : null),
+			frames: full
+				? (tick) => {
+						onSystemFrame = tick;
+						return () => {
+							if (onSystemFrame === tick) onSystemFrame = null;
+						};
+					}
+				: undefined,
+		});
+	}
+
+	/** Section, About and post pages note where the visitor was (the layout's data-current), so the system can open with that body in front. */
+	function rememberBody() {
+		const id = document.documentElement.dataset.current;
+		if (!id) return;
+		try {
+			sessionStorage.setItem(LAST_BODY_KEY, id);
+		} catch {
+			// storage unavailable: the system opens in its usual arrangement
+		}
+	}
+
+	function centreOf(el: Element | null): [number, number] {
+		if (!el) return [window.innerWidth / 2, window.innerHeight / 2];
+		const r = el.getBoundingClientRect();
+		return [r.left + r.width / 2, r.top + r.height / 2];
+	}
+
+	/** The body (planet, sun or header sphere) the camera flies through on this page. */
+	function focusBody(id: string | undefined): Element | null {
+		return (
+			document.querySelector('[data-header-sphere]') ??
+			(id ? document.querySelector(`[data-system] [data-body="${id}"]`) : null)
+		);
+	}
+
+	/** Each navigation's own token, so only the latest one clears data-travel. */
+	let journey = 0;
+	function endTravel(token: number) {
+		if (journey === token) delete document.documentElement.dataset.travel;
+	}
+
+	document.addEventListener('astro:before-preparation', (event) => {
+		const { from, to, signal, sourceElement } = event as TransitionBeforePreparationEvent;
+		const token = ++journey;
+		const fromBody = bodyAt(from);
+		const toBody = bodyAt(to);
+		// A moon or a belt rock on the home page is a link to a post: the camera flies in through it.
+		const moon = isHome(from) ? sourceElement?.closest('[data-system] :is([data-moon], [data-rock])') : null;
+		travel = isHome(from) && (toBody || moon) ? 'in' : isHome(to) ? 'out' : fromBody && toBody ? 'hop' : null;
+		travelBody = isHome(to) ? fromBody : toBody;
+		travelFrom = centreOf(moon ?? focusBody(travelBody));
+		// Set before the old page is captured, so planet names stay out of the flying snapshots.
+		if (travel) document.documentElement.dataset.travel = travel;
+		else delete document.documentElement.dataset.travel;
+		// A navigation abandoned before its swap (another one started) must not leave the page travelling.
+		signal.addEventListener('abort', () => endTravel(token), { once: true });
+	});
+
+	document.addEventListener('astro:page-load', startAmbient);
+
+	document.addEventListener('astro:before-swap', (event) => {
+		stopAmbient?.();
+		stopAmbient = null;
+		const { viewTransition } = event as TransitionBeforeSwapEvent;
+		const token = journey;
+		viewTransition.finished.finally(() => endTravel(token));
+	});
+
+	document.addEventListener('astro:after-swap', () => {
+		applyMotionAttribute();
+		syncSystem();
+		rememberBody();
+		const html = document.documentElement;
+		if (!travel) return;
+		const [toX, toY] = centreOf(focusBody(travelBody));
+		html.dataset.travel = travel;
+		html.style.setProperty('--travel-from-x', `${travelFrom[0]}px`);
+		html.style.setProperty('--travel-from-y', `${travelFrom[1]}px`);
+		html.style.setProperty('--travel-to-x', `${toX}px`);
+		html.style.setProperty('--travel-to-y', `${toY}px`);
+	});
+
+	// The head script set it before first paint; keep it right as the switch or the system setting changes.
+	applyMotionAttribute();
+	onMotionChange(applyMotionAttribute);
+	syncSystem();
+	rememberBody();
+</script>

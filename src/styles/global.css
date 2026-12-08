@@ -178,48 +178,8 @@
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
 
-  --animate-first: moveVertical 30s ease infinite;
-  --animate-second: moveInCircle 20s reverse infinite;
-  --animate-third: moveInCircle 40s linear infinite;
-  --animate-fourth: moveHorizontal 40s ease infinite;
-  --animate-fifth: moveInCircle 20s ease infinite;
 }
 
-@keyframes moveHorizontal {
-  0% {
-    transform: translateX(-50%) translateY(-10%);
-  }
-  50% {
-    transform: translateX(50%) translateY(10%);
-  }
-  100% {
-    transform: translateX(-50%) translateY(-10%);
-  }
-}
-
-@keyframes moveInCircle {
-  0% {
-    transform: rotate(0deg);
-  }
-  50% {
-    transform: rotate(180deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes moveVertical {
-  0% {
-    transform: translateY(-50%);
-  }
-  50% {
-    transform: translateY(50%);
-  }
-  100% {
-    transform: translateY(-50%);
-  }
-}
 /*
   ---break---
  */
@@ -230,13 +190,20 @@
   }
   html {
     /* Match gradient background for iOS notch/safe areas (viewport-fit=cover) */
-    background-color: #001152;
+    background-color: var(--sky-to);
   }
   body {
     @apply text-foreground;
     /* So Safari (especially iOS 26+) uses this when sampling for toolbar tint */
-    background-color: #001152;
+    background-color: var(--sky-to);
   }
+}
+
+/* The sky's gradient (Sky.astro), also shown behind the snapshots while travelling. */
+:root {
+  --sky-from: rgb(108, 0, 162);
+  --sky-to: rgb(0, 17, 82);
+  --sky-gradient: linear-gradient(40deg, var(--sky-from), var(--sky-to));
 }
 
 /* Prose typography size overrides */
@@ -250,3 +217,198 @@
 .prose blockquote,
 .prose td,
 .prose th { font-size: 14px; }
+
+/* ---- Header sphere: the planet (or sun) a section or About page sits under ---- */
+.header-sphere {
+  --d: 7rem;
+  width: var(--d);
+  height: var(--d);
+}
+@media (max-width: 640px) {
+  .header-sphere {
+    --d: 5.5rem;
+  }
+}
+
+/*
+  ---- Travelling between pages ----
+  Each home body is named body-<id>, as is the header sphere of its page, so one grows into
+  the other. World.astro sets data-travel (in, out, hop) and the focal points the rest of
+  the page recedes into or emerges from.
+*/
+:root {
+  --travel-time: 700ms;
+  --hop-time: 350ms;
+  --travel-ease: cubic-bezier(0.65, 0, 0.35, 1);
+}
+[data-system] [data-body],
+[data-header-sphere] {
+  view-transition-class: world-body;
+}
+/* Planet names are hidden while travelling (so they do not fly with their planet) and fade back after. */
+[data-system] [data-label] {
+  transition: opacity 0.4s ease;
+}
+html[data-travel] [data-system] [data-label] {
+  opacity: 0;
+  transition: none;
+}
+
+@keyframes travel-fade-in {
+  from { opacity: 0; }
+}
+/* From an explicit 1: the client router's dock snapshot (transition:animate="none") starts at opacity 0. */
+@keyframes travel-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+/* The camera moves in: the system grows a little as it fades, so the sky never shrinks off the screen's edges. */
+@keyframes travel-recede {
+  to { opacity: 0; transform: scale(1.08); }
+}
+@keyframes travel-fall-away {
+  to { opacity: 0; transform: scale(0.4); }
+}
+@keyframes travel-gather {
+  from { opacity: 0; transform: scale(0.4); }
+}
+@keyframes travel-settle {
+  from { opacity: 0; transform: scale(1.12); }
+}
+/* A disc of the new page opening out of the sphere, and closing back into it. */
+@keyframes travel-open {
+  from { clip-path: circle(0 at var(--travel-to-x) var(--travel-to-y)); }
+  to { clip-path: circle(150vmax at var(--travel-to-x) var(--travel-to-y)); }
+}
+@keyframes travel-close {
+  from { clip-path: circle(150vmax at var(--travel-from-x) var(--travel-from-y)); }
+  to { clip-path: circle(0 at var(--travel-from-x) var(--travel-from-y)); }
+}
+
+/* Behind the snapshots while they move, the same sky as the page (Sky.astro), not the bare canvas. */
+html[data-travel='in']::view-transition,
+html[data-travel='out']::view-transition {
+  background: var(--sky-gradient);
+}
+/* The snapshots move apart here, so blending them (plus-lighter) would brighten where they overlap. */
+html[data-travel='in']::view-transition-old(root),
+html[data-travel='in']::view-transition-new(root),
+html[data-travel='out']::view-transition-old(root),
+html[data-travel='out']::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+/* Into a planet: it grows into the header sphere, the system falls away, the page opens out of the sphere. */
+html[data-travel='in']::view-transition-group(*) {
+  animation-duration: var(--travel-time);
+  animation-timing-function: var(--travel-ease);
+}
+html[data-travel='in']::view-transition-old(root) {
+  transform-origin: var(--travel-from-x) var(--travel-from-y);
+  animation: travel-recede calc(var(--travel-time) * 0.7) var(--travel-ease) both;
+}
+html[data-travel='in']::view-transition-new(root) {
+  animation: travel-open calc(var(--travel-time) * 0.75) cubic-bezier(0.55, 0, 0.75, 1) calc(var(--travel-time) * 0.25) both;
+}
+html[data-travel='in']::view-transition-old(.world-body):only-child {
+  animation: travel-fall-away calc(var(--travel-time) * 0.6) var(--travel-ease) both;
+}
+html[data-travel='in']::view-transition-new(dock):only-child {
+  animation: travel-fade-in calc(var(--travel-time) * 0.4) ease-out calc(var(--travel-time) * 0.6) both;
+}
+
+/* Back out: the page closes into its sphere, which shrinks back onto its orbit as the system returns. */
+html[data-travel='out']::view-transition-group(*) {
+  animation-duration: var(--travel-time);
+  animation-timing-function: var(--travel-ease);
+}
+html[data-travel='out']::view-transition-old(root) {
+  animation: travel-close calc(var(--travel-time) * 0.6) cubic-bezier(0.25, 0, 0.45, 1) both;
+}
+html[data-travel='out']::view-transition-new(root) {
+  transform-origin: var(--travel-to-x) var(--travel-to-y);
+  animation: travel-settle var(--travel-time) var(--travel-ease) both;
+}
+html[data-travel='out']::view-transition-new(.world-body):only-child {
+  animation: travel-gather calc(var(--travel-time) * 0.7) var(--travel-ease) calc(var(--travel-time) * 0.2) both;
+}
+html[data-travel='out']::view-transition-old(dock):only-child {
+  animation: travel-fade-out calc(var(--travel-time) * 0.3) ease-in both;
+}
+
+/* Dock hops between sections: the current sphere recedes, the next arrives. */
+html[data-travel='hop']::view-transition-group(*) {
+  animation-duration: var(--hop-time);
+  animation-timing-function: var(--travel-ease);
+}
+html[data-travel='hop']::view-transition-old(root) {
+  animation: travel-fade-out var(--hop-time) var(--travel-ease) both;
+}
+html[data-travel='hop']::view-transition-new(root) {
+  animation: travel-fade-in var(--hop-time) var(--travel-ease) both;
+}
+html[data-travel='hop']::view-transition-old(.world-body):only-child {
+  animation: travel-fall-away var(--hop-time) var(--travel-ease) both;
+}
+html[data-travel='hop']::view-transition-new(.world-body):only-child {
+  animation: travel-gather var(--hop-time) var(--travel-ease) both;
+}
+
+/* Animations off or reduced motion: no fly-in, every change is a short cross-fade. */
+html[data-motion='off'] [data-system] [data-body],
+html[data-motion='off'] [data-header-sphere] {
+  view-transition-name: none !important;
+}
+html[data-motion='off']::view-transition-group(*) {
+  animation-duration: 150ms !important;
+}
+html[data-motion='off']::view-transition-old(*) {
+  animation: travel-fade-out 150ms ease both !important;
+}
+html[data-motion='off']::view-transition-new(*) {
+  animation: travel-fade-in 150ms ease both !important;
+}
+/* The dock stays put between inner pages: cross-fading two copies of it would dip its opacity. */
+html[data-motion='off']::view-transition-old(dock),
+html[data-motion='off']::view-transition-new(dock) {
+  animation: none !important;
+}
+html[data-motion='off']::view-transition-old(dock):only-child {
+  animation: travel-fade-out 150ms ease both !important;
+}
+html[data-motion='off']::view-transition-new(dock):only-child {
+  animation: travel-fade-in 150ms ease both !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html [data-system] [data-body],
+  html [data-header-sphere] {
+    view-transition-name: none !important;
+  }
+  html::view-transition-group(*) {
+    animation-duration: 150ms !important;
+  }
+  html::view-transition-old(*) {
+    animation: travel-fade-out 150ms ease both !important;
+  }
+  html::view-transition-new(*) {
+    animation: travel-fade-in 150ms ease both !important;
+  }
+  html::view-transition-old(dock),
+  html::view-transition-new(dock) {
+    animation: none !important;
+  }
+  html::view-transition-old(dock):only-child {
+    animation: travel-fade-out 150ms ease both !important;
+  }
+  html::view-transition-new(dock):only-child {
+    animation: travel-fade-in 150ms ease both !important;
+  }
+}
+
+/* Browsers without view transitions: the client router's fallback fades the page. */
+html[data-astro-transition-fallback='old'] [data-world-content] {
+  animation: travel-fade-out 150ms ease both;
+}
+html[data-astro-transition-fallback='new'] [data-world-content] {
+  animation: travel-fade-in 150ms ease both;
+}
